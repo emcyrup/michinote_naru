@@ -35,7 +35,7 @@ class JissekiPrintTests(TestCase):
     def test_one_child(self):
         html = self.client.get(reverse('schedules:jisseki_print', args=[self.b.pk, self.y, self.m])).content.decode()
         for text in ('放課後等デイサービス提供実績記録票', '（様式５）', '令和　8　年　10　月分', '架空 母　（架空 一郎）', '見本の事業所',
-                     '>14:00<', '>17:30<', '>10:00<', '>15:00<', '>欠席<', '>−<', '1回', '保育・教育等移行支援加算'):
+                     '>14:00<', '>17:30<', '>10:00<', '>15:00<', '>欠席<', '>−<', '2回', '保育・教育等移行支援加算'):
             self.assertIn(text, html)
         self.assertIn('<td class="d">6</td><td class="d">火</td><td class="d"></td><td class="d">1</td>', html)   # 平日＝1
         self.assertIn('<td class="d">10</td><td class="d">土</td><td class="d"></td><td class="d">2</td>', html)  # 土日祝＝2

@@ -17,8 +17,13 @@
   .jm-table td.jm-day small { font-weight: 400; color: #777; }
   .jm-table .is-sat .jm-day small { color: #2c63b0; } .jm-table .is-sun .jm-day small { color: #c0392b; }
   .jm-table input[type=time] { width: 100%; min-width: 0; max-width: 130px; font-size: 1rem; padding: 6px 4px; border: 1px solid #cfc8bb; border-radius: 8px; background: #fff; }
-  .jm-table tr.is-missing td { background: #fff6e2; }
-  .jm-table tr.is-missing input[type=time] { border-color: #e8b25a; }
+  .jm-table tr.is-missing td { background: #fdeeee; }
+  .jm-table tr.is-missing input[type=time] { border-color: #d9827c; }
+  .jm-table tr.is-unset td { background: #fdeeee; }
+  .jm-sum .is-warn { color: #b3261e; }
+  .jm-mob { display: none; font-size: .7rem; font-weight: 400; color: #7a4600; white-space: normal; line-height: 1.25; }
+  .jm-extra { font-size: .74rem; color: #555; text-align: left; line-height: 1.3; }
+  .jm-extra .chg { color: #7a4600; }
   .jm-table tr.is-absent td { background: #ececec; color: #777; }
   .jm-table tr.is-today td.jm-day { box-shadow: 4px 0 0 var(--color-primary, #4e7ea8) inset; }
   .jm-len { white-space: nowrap; }
@@ -28,6 +33,7 @@
   @media (max-width: 900px) { .jm-save { padding-right: 76px; } }
   @media (max-width: 480px) {
     .jm-ride-col { display: none; }
+    .jm-mob { display: block !important; }
     .jm-table { table-layout: fixed; }
     .jm-table th:nth-child(1) { width: 25%; } .jm-table th:nth-child(4) { width: 15%; }
     .jm-table td { padding: 6px 3px; } .jm-table td.jm-day { padding-left: 8px; }
@@ -44,7 +50,7 @@
     <a href="{% url 'schedules:jisseki_month' child.pk next_month.year next_month.month %}{% if back %}?back={{ back }}{% endif %}" class="daynav-btn" aria-label="次の月"><i class="bi bi-chevron-right"></i></a>
   </div>
 
-  <div class="text-end mb-2"><a href="{% url 'schedules:jisseki_print' child.pk year month %}{% if back %}?back={{ back }}{% endif %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-printer"></i> 実績記録票を印刷（様式５）</a></div>
+  <div class="text-end mb-2"><a href="{% url 'schedules:jisseki_child_settings' child.pk %}{% if back %}?back={{ back }}{% endif %}" class="btn btn-sm btn-outline-secondary me-1"><i class="bi bi-gear"></i> この子の設定</a><a href="{% url 'schedules:jisseki_print' child.pk year month %}{% if back %}?back={{ back }}{% endif %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-printer"></i> 実績記録票を印刷（様式{% if preschool %}３{% else %}５{% endif %}）</a></div>
   <div class="jm-head mt-2">
     <div class="jm-name">{{ child.full_name }} <small class="fw-normal text-muted">さん</small></div>
     <div class="jm-sum">
@@ -53,6 +59,8 @@
       {% if days_absent %}<span>欠席 <b>{{ days_absent }}</b> 日{% if days_absent_addon %}（うち欠席時対応加算 <b>{{ days_absent_addon }}</b> 日）{% endif %}</span>{% endif %}
       {% if days_absent_unset and features.family_page %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 欠席時対応加算が未選択 <b>{{ days_absent_unset }}</b> 日</span>{% endif %}
       {% if days_missing %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 時間が未入力 <b>{{ days_missing }}</b> 日</span>{% endif %}
+      <span>保護者の確認 {% if sign %}<b>{{ sign.name }}</b>（{{ sign.signed_at|date:'n/j' }}）{% else %}<b>まだ</b>{% endif %}</span>
+      {% if no_hours %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 算定時間数が未設定（<a href="{% url 'schedules:jisseki_child_settings' child.pk %}{% if back %}?back={{ back }}{% endif %}">設定する</a>）</span>{% endif %}
     </div>
   </div>
 
@@ -61,11 +69,11 @@
     {% csrf_token %}
     <input type="hidden" name="back" value="{{ back }}">
     <table class="jm-table">
-      <thead><tr><th>日</th><th>始まり</th><th>終わり</th><th>時間</th><th class="jm-ride-col">送迎</th></tr></thead>
+      <thead><tr><th>日</th><th>始まり</th><th>終わり</th><th>時間</th><th class="jm-ride-col">そのほか</th></tr></thead>
       <tbody>
         {% for r in rows %}
-        <tr class="{% if r.absent %}is-absent{% elif r.missing %}is-missing{% endif %}{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}{% if r.visit.date|date:'Y-m-d' == back %} is-today{% endif %}">
-          <td class="jm-day">{{ r.visit.date|date:'j' }}日 <small>（{{ r.weekday }}）</small></td>
+        <tr class="{% if r.absent %}is-absent{% if not r.addon and features.family_page %} is-unset{% endif %}{% elif r.missing %}is-missing{% endif %}{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}{% if r.visit.date|date:'Y-m-d' == back %} is-today{% endif %}">
+          <td class="jm-day">{{ r.visit.date|date:'j' }}日 <small>（{{ r.weekday }}）</small>{% if r.form_changed or r.ride_changed or r.remark %}<div class="jm-mob">{% if r.form_changed and not preschool %}形態{{ r.form }} {% endif %}{% if r.ride_changed %}送迎{% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %} {% endif %}{{ r.remark }}</div>{% endif %}</td>
           {% if r.absent %}
           <td colspan="3" class="jm-absent">{% if r.addon == 'yes' %}<b>【欠席】</b>{% elif r.addon == 'no' %}<b>【−】</b>{% else %}欠席{% if features.family_page %} <a href="{% url 'family:staff_absence' child.pk %}?date={{ r.visit.date|date:'Y-m-d' }}" class="jm-unset">欠席時対応加算を選ぶ</a>{% endif %}{% endif %}</td>
           {% else %}
@@ -73,7 +81,7 @@
           <td><input type="time" name="e_{{ r.visit.pk }}" value="{{ r.end|time:'H:i' }}" step="300" aria-label="{{ r.visit.date|date:'j' }}日の終わり"></td>
           <td class="jm-len">{{ r.length }}</td>
           {% endif %}
-          <td class="jm-ride jm-ride-col">{% if not r.absent %}{% if r.visit.has_pickup %}迎え{% endif %}{% if r.visit.has_pickup and r.visit.has_dropoff %}・{% endif %}{% if r.visit.has_dropoff %}送り{% endif %}{% endif %}</td>
+          <td class="jm-extra jm-ride-col">{% if not r.absent %}{% if not preschool %}<span{% if r.form_changed %} class="chg"{% endif %}>形態{{ r.form }}</span>　{% endif %}<span{% if r.ride_changed %} class="chg"{% endif %}>送迎 {% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %}</span>{% if r.hours %}　算定{{ r.hours }}{% endif %}{% endif %}{% if r.remark %}<br>{{ r.remark }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

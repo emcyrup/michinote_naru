@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}{{ child.full_name }} さんの実績記録票の設定 — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}実績記録票の設定{% endblock %}
+{% block nav_jisseki %}active{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}
+<style>
+  .js-card { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .js-card h2 { font-size: 1.05rem; font-weight: 700; margin: 0 0 4px; }
+  .js-card .lead { font-size: .85rem; color: #666; margin-bottom: 10px; }
+  .js-card label.ck { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; cursor: pointer; }
+  .js-card label.ck input { width: 22px; height: 22px; }
+  .js-hours { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: fixed; }
+  .js-hours th { font-size: .78rem; color: #555; background: #f3f0ea; padding: 6px 2px; text-align: center; font-weight: 700; }
+  .js-hours td { border-top: 1px solid #eee9e0; padding: 6px 2px; text-align: center; font-variant-numeric: tabular-nums; }
+  .js-hours th.from, .js-hours td.from { width: 26%; text-align: left; padding-left: 6px; }
+  .js-hours th.del, .js-hours td.del { width: 13%; }
+  .js-hours tr.is-current td { background: #f3fbf5; font-weight: 700; }
+  .js-hours input { width: 100%; min-width: 0; font-size: 1rem; padding: 4px 2px; text-align: center; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .js-hours input[type=date] { text-align: left; font-size: .9rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="jm-name mb-2" style="font-size:1.2rem;font-weight:700;">{{ child.full_name }} <small class="fw-normal text-muted">さん</small>{% if preschool %} <span class="badge bg-light text-dark fw-normal">未就学（様式３）</span>{% endif %}</div>
+
+  <div class="js-card">
+    <h2>送迎・手帳</h2>
+    <form method="post">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="setting">
+      <label class="ck"><input type="checkbox" name="no_transport" value="1"{% if setting.no_transport %} checked{% endif %}> 送迎なし（実績記録票の送迎加算を空にする。ふだんは往 1・復 1）</label>
+      <label class="ck"><input type="checkbox" name="has_handbook" value="1"{% if setting.has_handbook %} checked{% endif %}> 手帳あり（参加費の金額の区分に使う）</label>
+      <button type="submit" class="btn btn-sm btn-primary">保存する</button>
+    </form>
+  </div>
+
+  <div class="js-card">
+    <h2>算定時間数（曜日ごと）</h2>
+    <div class="lead">「この日から」の日より後の実績記録票に入ります。変わるときは、新しい「この日から」で足してください（前の設定は、その前の日まで使われます）。同じ日付で保存すると上書きします。</div>
+    <table class="js-hours">
+      <thead><tr><th class="from">この日から</th>{% for _, label in weekdays %}<th>{{ label }}</th>{% endfor %}<th class="del"></th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr{% if r.is_current %} class="is-current"{% endif %}><td class="from">{{ r.valid_from|date:'Y/n/j' }}{% if r.is_current %}<br><small class="fw-normal text-success">いまの設定</small>{% endif %}</td>
+          {% for v in r.cells %}<td>{{ v }}</td>{% endfor %}
+          <td class="del"><form method="post">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="del_hours"><input type="hidden" name="pk" value="{{ r.pk }}">
+            <button type="submit" class="btn btn-sm btn-outline-danger px-1" onclick="return confirm('{{ r.valid_from|date:'Y/n/j' }}からの設定を消しますか？');">消す</button></form></td></tr>
+        {% endfor %}
+        <tr><td colspan="9" class="text-start pt-3"><b>新しく入れる・直す</b></td></tr>
+        <tr>
+          <td class="from"><input type="date" name="valid_from" form="hours-form" value="{{ new_from }}" required aria-label="この日から"></td>
+          {% for key, label, v in new_cells %}<td><input type="text" inputmode="decimal" name="{{ key }}" form="hours-form" value="{{ v }}" maxlength="4" aria-label="{{ label }}曜日の算定時間数"></td>{% endfor %}
+          <td class="del"><button type="submit" form="hours-form" class="btn btn-sm btn-primary px-1">保存</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <form method="post" id="hours-form">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="hours"></form>
+    <div class="small text-muted mt-2">空の曜日は、実績記録票の算定時間数が空になります。数は 1.5 のように入れられます。</div>
+  </div>
+
+  <div class="text-center mt-3">
+    {% if back %}<a href="{% url 'schedules:jisseki' %}?date={{ back }}" class="small me-3"><i class="bi bi-chevron-left"></i> 実績記録票へ</a>{% endif %}
+    <a href="{% url 'schedules:jisseki_settings' %}{% if back %}?back={{ back }}{% endif %}" class="small">実績記録票の設定へ</a>
+  </div>
+</div>
+{% endblock %}

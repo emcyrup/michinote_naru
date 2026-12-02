@@ -283,7 +283,8 @@ def facility_groups(facility):
 def save_day(facility, day, is_closed, entries, staff):
     """
     1 日ぶんの予定をまとめて保存する。変わったら True。
-    entries：[{'title': 文, 'detail': 文, 'group_ids': [グループの番号…]}, …]（並びの順。空の予定は捨てる。MAX_PER_DAY 件まで）
+    entries：[{'title': 文, 'detail': 文, 'group_ids': [グループの番号…], 'fees': {DayEvent.FEE_FIELDS の名前: 円か None}}, …]
+    （並びの順。空の予定は捨てる。MAX_PER_DAY 件まで。参加費は実績記録票の備考に使う）
     group_ids が空なら全員向け。この事業所のグループでない番号は捨てる。
     休業日の印は、1 件目の予定に付ける（予定が無ければ、印だけの 1 件を作る）。何も無くなったら、その日の予定を消す。
     """
@@ -292,28 +293,41 @@ def save_day(facility, day, is_closed, entries, staff):
     for e in entries:
         title = (e.get('title') or '').strip()[:DayEvent.TITLE_MAX]
         detail = (e.get('detail') or '').strip()[:DayEvent.DETAIL_MAX]
-        if not title and not detail:
+        fees = tuple(parse_fee((e.get('fees') or {}).get(f)) for f in DayEvent.FEE_FIELDS)
+        if not title and not detail and not any(fees):
             continue
         gids = sorted({int(g) for g in (e.get('group_ids') or []) if str(g).isdigit() and int(g) in valid})
-        want.append((title, detail, gids))
+        want.append((title, detail, gids, fees))
     want = want[:DayEvent.MAX_PER_DAY]
     if is_closed and not want:
-        want = [('', '', [])]
+        want = [('', '', [], (None,) * len(DayEvent.FEE_FIELDS))]
     have = list(DayEvent.objects.filter(facility=facility, date=day).prefetch_related('groups'))
-    before = [(e.title, e.detail, sorted(g.pk for g in e.group_list), e.is_closed) for e in have]
-    after = [(t, d, g, bool(is_closed) and i == 0) for i, (t, d, g) in enumerate(want)]
+    before = [(e.title, e.detail, sorted(g.pk for g in e.group_list), e.fee_values, e.is_closed) for e in have]
+    after = [(t, d, g, f, bool(is_closed) and i == 0) for i, (t, d, g, f) in enumerate(want)]
     if before == after:
         return False
     from django.db import transaction
     with transaction.atomic():
-        for i, (title, detail, gids, closed) in enumerate(after):
+        for i, (title, detail, gids, fees, closed) in enumerate(after):
             ev = have[i] if i < len(have) else DayEvent(facility=facility, date=day)
             ev.title, ev.detail, ev.is_closed, ev.order, ev.updated_by = title, detail, closed, i, staff
+            for f, v in zip(DayEvent.FEE_FIELDS, fees):
+                setattr(ev, f, v)
             ev.save()
             ev.groups.set([valid[g] for g in gids])
         for ev in have[len(after):]:
             ev.delete()
     return True
+
+
+def parse_fee(value):
+    """参加費の入力（'300'・'1,000'・'５００円'）を円の数に。空・読めない・0 は None"""
+    import unicodedata
+    text = unicodedata.normalize('NFKC', str(value or '')).replace(',', '').replace('円', '').strip()
+    if not text.isdigit():
+        return None
+    n = int(text)
+    return n if 0 < n < 1000000 else None
 
 
 def save_event(facility, day, title, is_closed, detail, staff, keep_detail=False):
