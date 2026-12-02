@@ -32,6 +32,11 @@ class ScheduledVisit(models.Model):
     # 実績の時間（2026-11 実績記録票。来た時刻・帰った時刻。日誌の入室・退室時間と同じ事実）
     actual_start = models.TimeField(null=True, blank=True, verbose_name='実績 開始')
     actual_end   = models.TimeField(null=True, blank=True, verbose_name='実績 終了')
+    # 実績記録票（2026-12 成の要望）。空なら自動：提供形態は土日祝・学校の長期休みが 2、ほかは 1（schedules/jisseki_rules.py）
+    provide_form = models.CharField(max_length=1, blank=True, choices=[('1', '1'), ('2', '2')], verbose_name='提供形態（その日だけ変える）')
+    # 送迎：False のあいだは、子どもの設定（送迎なし）どおり往・復とも付く。True なら has_pickup・has_dropoff のとおり
+    ride_manual = models.BooleanField(default=False, verbose_name='送迎をその日だけ変えた')
+    remark = models.CharField(max_length=100, blank=True, verbose_name='実績記録票の備考')
     created_at  = models.DateTimeField(auto_now_add=True)
     updated_at  = models.DateTimeField(auto_now=True)
 
@@ -43,3 +48,76 @@ class ScheduledVisit(models.Model):
 
     def __str__(self):
         return f'{self.date} {self.beneficiary.full_name} ({self.get_status_display()})'
+
+
+class SchoolHoliday(models.Model):
+    """学校の長期休み（夏休み・冬休み・春休みなど）。この期間の来所は、実績記録票の提供形態が 2（休業日）"""
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name='school_holidays')
+    name = models.CharField(max_length=40, blank=True, verbose_name='名前（例：夏休み）')
+    start = models.DateField(verbose_name='はじめ')
+    end = models.DateField(verbose_name='おわり')
+
+    class Meta:
+        verbose_name = '学校の長期休み'
+        verbose_name_plural = '学校の長期休み'
+        ordering = ['start']
+
+    def __str__(self):
+        return f'{self.name or "長期休み"}（{self.start}〜{self.end}）'
+
+
+class JissekiChildSetting(models.Model):
+    """実績記録票の、子どもごとの設定（送迎なし・手帳）"""
+    beneficiary = models.OneToOneField(Beneficiary, on_delete=models.CASCADE, related_name='jisseki_setting', verbose_name='利用者')
+    no_transport = models.BooleanField(default=False, verbose_name='送迎なし')
+    has_handbook = models.BooleanField(default=False, verbose_name='手帳あり（参加費の区分）')
+
+    class Meta:
+        verbose_name = '実績記録票の子どもの設定'
+        verbose_name_plural = '実績記録票の子どもの設定'
+
+
+class CalcHours(models.Model):
+    """算定時間数（子ども・曜日ごと）。valid_from の日からこの数。変わるときは新しい日付で足す"""
+    WEEKDAYS = [('mon', '月'), ('tue', '火'), ('wed', '水'), ('thu', '木'), ('fri', '金'), ('sat', '土'), ('sun', '日')]
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name='calc_hours', verbose_name='利用者')
+    valid_from = models.DateField(verbose_name='この日から')
+    mon = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='月')
+    tue = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='火')
+    wed = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='水')
+    thu = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='木')
+    fri = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='金')
+    sat = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='土')
+    sun = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='日')
+
+    class Meta:
+        verbose_name = '算定時間数'
+        verbose_name_plural = '算定時間数'
+        ordering = ['beneficiary', '-valid_from']
+        constraints = [models.UniqueConstraint(fields=['beneficiary', 'valid_from'], name='calc_hours_one_per_day')]
+
+    def for_day(self, day):
+        return getattr(self, self.WEEKDAYS[day.weekday()][0])
+
+
+class JissekiSign(models.Model):
+    """
+    実績記録票の保護者の確認（月ごと）。保護者アプリで、登録した名前をボタンで入れる（2026-12 成の要望）。
+    印刷では「保護者等確認欄」にこの名前を出す。作る・消すは schedules/jisseki_rules.py の sign_month・unsign_month
+    """
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name='jisseki_signs')
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name='jisseki_signs', verbose_name='利用者')
+    year = models.PositiveSmallIntegerField(verbose_name='年')
+    month = models.PositiveSmallIntegerField(verbose_name='月')
+    name = models.CharField(max_length=40, verbose_name='確認した名前')
+    signed_at = models.DateTimeField(auto_now=True, verbose_name='確認した日時')
+    account = models.ForeignKey('family.FamilyAccount', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                verbose_name='確認した保護者のアカウント')
+
+    class Meta:
+        verbose_name = '実績記録票の保護者の確認'
+        verbose_name_plural = '実績記録票の保護者の確認'
+        constraints = [models.UniqueConstraint(fields=['beneficiary', 'year', 'month'], name='jisseki_sign_one_per_month')]
+
+    def __str__(self):
+        return f'{self.beneficiary} {self.year}/{self.month} {self.name}'

@@ -303,12 +303,19 @@ class JissekiDayView(JissekiMixin, View):
         from .daylist import day_nav, parse_day
         facility = request.user.facility
         day = parse_day(request.GET.get('date'))
+        from . import jisseki_rules as rules
         rows, absent_rows = jisseki.day_rows(facility, day)
         done = sum(1 for r in rows if r['done'])
         warn = sum(1 for r in rows if r['warn'])
+        # この月の入れ忘れ（前の日まで）
+        first = day.replace(day=1)
+        until = min(date.today() - timedelta(days=1), (first + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+        problems = rules.month_problems(facility, first, until)
+        day_form = rules.auto_form(day, rules.holidays_between(facility, day, day))
         return render(request, 'schedules/jisseki_day.html', {
             **day_nav(day), 'rows': rows, 'absent_rows': absent_rows, 'warn_count': warn,
-            'day_nav_note': f'時間の入力 {done} / {len(rows)} 人',
+            'day_nav_note': f'時間の入力 {done} / {len(rows)} 人', 'problems': problems,
+            'default_end': rules.default_end(day_form).strftime('%H:%M'), 'remark_options': rules.remark_options(facility),
         })
 
     def post(self, request):
@@ -318,6 +325,8 @@ class JissekiDayView(JissekiMixin, View):
         facility = request.user.facility
         day = parse_day(request.POST.get('date'))
         back = reverse('schedules:jisseki') + f'?date={day.isoformat()}'
+        if request.POST.get('action') == 'edit':
+            return self.edit(request, facility, day, back)
         ids = [int(x) for x in request.POST.getlist('visit') if x.isdigit()]
         visits = list(ScheduledVisit.objects.filter(facility=facility, date=day, pk__in=ids)
                       .exclude(status=ScheduledVisit.STATUS_ABSENT))
@@ -339,6 +348,34 @@ class JissekiDayView(JissekiMixin, View):
         n = jisseki.set_times(facility, visits, start, end)
         label = f'{start:%H:%M}〜{end:%H:%M}' if end else f'{start:%H:%M}〜'
         messages.success(request, f'{n} 人に {label} を入れました。')
+        return redirect(back)
+
+
+    def edit(self, request, facility, day, back):
+        """記録変更：1 人ぶんの時間・提供形態・送迎・備考"""
+        from . import jisseki
+        from . import jisseki_rules as rules
+        pk = request.POST.get('edit_visit', '')
+        visit = get_object_or_404(ScheduledVisit.objects.select_related('beneficiary'), facility=facility, date=day,
+                                  pk=int(pk) if pk.isdigit() else 0)
+        back += f'#v{visit.pk}'
+        if visit.status == ScheduledVisit.STATUS_ABSENT:
+            messages.error(request, '欠席の日は、欠席時の対応の記録から直してください。')
+            return redirect(back)
+        raw_s, raw_e = request.POST.get('start', ''), request.POST.get('end', '')
+        start, end = jisseki.parse_hm(raw_s), jisseki.parse_hm(raw_e)
+        problem = jisseki.check_times(start, end, raw_s, raw_e)
+        if problem:
+            messages.error(request, f'{visit.beneficiary.full_name} さん：{problem}')
+            return redirect(back)
+        changed = rules.save_details(facility, visit, request.POST)
+        if (start, end) != (visit.actual_start, visit.actual_end):
+            jisseki.set_times(facility, [visit], start, end)
+            changed = True
+        if changed:
+            messages.success(request, f'{visit.beneficiary.full_name} さんの記録を保存しました。')
+        else:
+            messages.info(request, '変わったところはありません。')
         return redirect(back)
 
 

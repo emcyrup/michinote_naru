@@ -1,0 +1,218 @@
+"""実績記録票の決まり（2026-12 成の要望）：提供形態・算定時間数・送迎・備考・参加費・都合欠・入れ忘れ・記録変更・設定・保護者の確認"""
+import datetime
+from decimal import Decimal
+
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import StaffAccount
+from beneficiaries.models import Beneficiary
+from facilities.models import Facility
+from family.models import AbsenceRecord, DayEvent, FamilyMessage
+
+from . import jisseki_print
+from . import jisseki_rules as rules
+from .models import CalcHours, JissekiChildSetting, JissekiSign, ScheduledVisit, SchoolHoliday
+
+D = datetime.date
+T = datetime.time
+
+
+class RulesTests(TestCase):
+    def setUp(self):
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, use_family_page=True)
+        self.staff = StaffAccount.objects.create_user('jr_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        self.b = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='一郎', last_name_kana='かくう',
+                                            first_name_kana='いちろう', date_of_birth=D(2016, 4, 1))
+        self.small = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='花', last_name_kana='かくう',
+                                                first_name_kana='はな', date_of_birth=D(2021, 6, 1))
+        # 2026-08：3(月) 登校日・4(火) 夏休み・8(土)・11(火) 山の日・12(水) 都合欠・13(木) 欠席（加算 未選択）・14(金) 欠席（加算 該当）
+        self.y, self.m = 2026, 8
+        SchoolHoliday.objects.create(facility=self.f, name='夏休み', start=D(2026, 8, 4), end=D(2026, 8, 31))
+        mk = lambda d, **kw: ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=d, **kw)   # noqa: E731
+        self.v3 = mk(D(2026, 8, 3), status='attended', actual_start=T(14, 0), actual_end=T(18, 0))
+        self.v4 = mk(D(2026, 8, 4))
+        self.v8 = mk(D(2026, 8, 8), status='attended', actual_start=T(10, 0), actual_end=T(16, 0))
+        self.v11 = mk(D(2026, 8, 11))
+        mk(D(2026, 8, 12), status='absent')
+        FamilyMessage.objects.create(facility=self.f, beneficiary=self.b, kind=FamilyMessage.KIND_ABSENCE, target_date=D(2026, 8, 12),
+                                     reason=FamilyMessage.REASON_PERSONAL, body=rules.PERSONAL_OFF_BODY, sent_on=D(2026, 7, 25))
+        mk(D(2026, 8, 13), status='absent')
+        mk(D(2026, 8, 14), status='absent')
+        AbsenceRecord.objects.create(facility=self.f, beneficiary=self.b, date=D(2026, 8, 14), addon='yes', reasons=['sick'])
+        CalcHours.objects.create(beneficiary=self.b, valid_from=D(2026, 4, 1), mon=Decimal('2'), tue=Decimal('2'), sat=Decimal('5'))
+        CalcHours.objects.create(beneficiary=self.b, valid_from=D(2026, 8, 10), tue=Decimal('3.5'))
+        DayEvent.objects.create(facility=self.f, date=D(2026, 8, 4), title='プール', fee_school=300, fee_school_book=200, fee_pre=100)
+
+    def rows(self, child=None):
+        rows = rules.month_rows(self.f, child or self.b, D(2026, 8, 1), D(2026, 8, 31), today=D(2026, 8, 20))
+        return {r['date'].day: r for r in rows}
+
+    def test_month_rows(self):
+        rows = self.rows()
+        self.assertNotIn(12, rows)                                              # 都合欠は載せない
+        self.assertEqual([rows[d]['form'] for d in (3, 4, 8, 11)], ['1', '2', '2', '2'])   # 登校日・夏休み・土曜・祝日
+        self.assertEqual([rows[d]['hours'] for d in (3, 4, 8, 11)], ['2', '2', '5', '3.5'])  # 8/10 からの設定は火曜だけ
+        self.assertEqual((rows[3]['pickup'], rows[3]['dropoff']), (True, True))  # 送迎は往復が既定
+        self.assertEqual(rows[4]['remark'], '参加費300円')                        # 小学生・手帳なし
+        self.assertEqual((rows[13]['state'], rows[13]['problems']), ('', ['欠席時対応加算が未選択']))
+        self.assertEqual((rows[14]['state'], rows[14]['remark'], rows[14]['pickup']), ('欠席', '体調不良', False))
+        self.assertEqual(rows[4]['problems'], ['時間が未入力'])
+        self.assertEqual(rows[3]['problems'], [])
+        self.assertEqual(rows[8]['default_end'], T(16, 0))
+        self.assertEqual(rows[3]['default_end'], T(18, 0))
+
+    def test_child_settings_change_rows(self):
+        JissekiChildSetting.objects.create(beneficiary=self.b, no_transport=True, has_handbook=True)
+        rows = self.rows()
+        self.assertEqual((rows[3]['pickup'], rows[3]['dropoff']), (False, False))
+        self.assertEqual(rows[4]['remark'], '参加費200円')
+        # その日だけ変える（記録変更）
+        self.v3.provide_form, self.v3.ride_manual, self.v3.has_pickup, self.v3.remark = '2', True, True, '代休'
+        self.v3.save()
+        r = self.rows()[3]
+        self.assertEqual((r['form'], r['pickup'], r['dropoff'], r['remark']), ('2', True, False, '代休'))
+
+    def test_preschool_and_print_kind(self):
+        self.assertTrue(rules.is_preschool(self.small, D(2026, 8, 1)))
+        self.assertFalse(rules.is_preschool(self.b, D(2026, 8, 1)))
+        self.assertFalse(rules.is_preschool(Beneficiary(date_of_birth=D(2019, 4, 1)), D(2026, 4, 1)))  # 4/1 生まれは早生まれ
+        self.assertTrue(rules.is_preschool(Beneficiary(date_of_birth=D(2019, 4, 2)), D(2026, 3, 31)))   # 4/2 生まれは次の年
+        self.assertTrue(rules.is_preschool(Beneficiary(grade='pre', date_of_birth=D(2010, 1, 1)), D(2026, 4, 1)))
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.small, date=D(2026, 8, 4), status='attended',
+                                      actual_start=T(10, 0), actual_end=T(14, 0))
+        self.assertEqual(self.rows(self.small)[4]['remark'], '参加費100円')
+        self.assertEqual(jisseki_print.sheet(self.f, self.small, 2026, 8)['kind'], 'jihatsu')
+        html = self.client.get(reverse('schedules:jisseki_print', args=[self.small.pk, 2026, 8])).content.decode()
+        self.assertIn('児童発達支援提供実績記録票', html)
+        self.assertIn('（様式３）', html)
+        self.assertIn('子育て<br>サポート<br>加算', html)
+        self.assertNotIn('提供形態', html)
+
+    def test_print_fills_hours_sign_and_remarks(self):
+        rules.sign_month(self.f, self.b, 2026, 8, '架空 母')
+        html = self.client.get(reverse('schedules:jisseki_print', args=[self.b.pk, 2026, 8])).content.decode()
+        self.assertIn('（様式５）', html)
+        self.assertIn('<td class="d">3.5</td>', html)
+        self.assertIn('参加費300円', html)
+        self.assertEqual(html.count('<td class="sign">架空 母</td>'), 5)          # 3・4・8・11・14（13 は加算を選ぶまで載せない）
+        self.assertNotIn('<td class="d">12</td>', html)
+        self.assertNotIn('<td class="d">13</td>', html)
+        self.assertEqual(rules.unsign_month(self.b, 2026, 8), 1)
+        with self.assertRaises(ValueError):
+            rules.sign_month(self.f, self.b, 2026, 8, '  ')
+        rules.sign_month(self.f, self.b, 2026, 8, 'A')
+        rules.sign_month(self.f, self.b, 2026, 8, 'B')
+        self.assertEqual(JissekiSign.objects.get().name, 'B')                   # 同じ月はもう一度で上書き
+
+    def test_month_problems(self):
+        probs = rules.month_problems(self.f, D(2026, 8, 1), D(2026, 8, 20))
+        self.assertEqual([(p['date'].day, p['text']) for p in probs],
+                         [(4, '時間が未入力'), (11, '時間が未入力'), (13, '欠席時対応加算が未選択')])
+
+    def test_save_details_resets_to_auto(self):
+        data = {'form': '2', 'pickup': '1', 'dropoff': '1', 'remark': ' 代休 '}
+        self.assertTrue(rules.save_details(self.f, self.v3, data))
+        self.v3.refresh_from_db()
+        self.assertEqual((self.v3.provide_form, self.v3.ride_manual, self.v3.remark), ('2', False, '代休'))
+        self.assertFalse(rules.save_details(self.f, self.v3, data))
+        self.assertTrue(rules.save_details(self.f, self.v3, {'form': '1', 'pickup': '1'}))
+        self.v3.refresh_from_db()
+        self.assertEqual((self.v3.provide_form, self.v3.ride_manual, self.v3.has_pickup, self.v3.has_dropoff, self.v3.remark),
+                         ('', True, True, False, ''))
+
+
+class ScreenTests(TestCase):
+    def setUp(self):
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, use_family_page=True)
+        self.other = Facility.objects.create(name='よそ', home_icons=True)
+        self.staff = StaffAccount.objects.create_user('js_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        self.b = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='一郎', last_name_kana='かくう',
+                                            first_name_kana='いちろう', date_of_birth=D(2016, 4, 1))
+        self.today = datetime.date.today()
+        self.v = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=self.today)
+        self.url = reverse('schedules:jisseki') + f'?date={self.today.isoformat()}'
+
+    def test_day_list_edit(self):
+        html = self.client.get(self.url).content.decode()
+        self.assertIn('記録変更', html)
+        self.assertIn('id="jz-e%d"' % self.v.pk, html)
+        self.assertIn('学校欠席', html)                                          # 備考の選択肢
+        self.assertIn('data-end="16:00"', html)
+        res = self.client.post(reverse('schedules:jisseki'), {
+            'date': self.today.isoformat(), 'action': 'edit', 'edit_visit': self.v.pk,
+            'start': '14:00', 'end': '17:00', 'form': '2', 'pickup': '1', 'remark': '学校欠席'}, follow=True)
+        self.assertContains(res, '架空 一郎 さんの記録を保存しました。')
+        self.v.refresh_from_db()
+        self.assertEqual((self.v.actual_start, self.v.actual_end, self.v.remark, self.v.ride_manual, self.v.has_dropoff),
+                         (T(14, 0), T(17, 0), '学校欠席', True, False))
+        res = self.client.post(reverse('schedules:jisseki'), {
+            'date': self.today.isoformat(), 'action': 'edit', 'edit_visit': self.v.pk, 'start': '18:00', 'end': '17:00'}, follow=True)
+        self.assertContains(res, '始まりより後に')
+        yoso = Beneficiary.objects.create(facility=self.other, last_name='他所', first_name='三郎', date_of_birth=D(2016, 4, 1))
+        v2 = ScheduledVisit.objects.create(facility=self.other, beneficiary=yoso, date=self.today)
+        res = self.client.post(reverse('schedules:jisseki'), {'date': self.today.isoformat(), 'action': 'edit', 'edit_visit': v2.pk})
+        self.assertEqual(res.status_code, 404)
+
+    def test_past_missing_is_red_and_listed(self):
+        if self.today.day == 1:
+            return                                                              # 月の初めの日は、前の日が前の月
+        y = self.today - datetime.timedelta(days=1)
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=y)
+        html = self.client.get(self.url).content.decode()
+        self.assertIn('月の入れ忘れが 1 件あります', html)
+        html = self.client.get(reverse('schedules:jisseki') + f'?date={y.isoformat()}').content.decode()
+        self.assertIn('jz-row is-late', html)
+
+    def test_settings_pages(self):
+        url = reverse('schedules:jisseki_settings')
+        self.client.post(url, {'action': 'add_holiday', 'name': '冬休み', 'start': '2026-12-25', 'end': '2027-01-07'})
+        self.assertTrue(SchoolHoliday.objects.filter(facility=self.f, name='冬休み').exists())
+        self.client.post(url, {'action': 'add_holiday', 'start': '2026-12-25', 'end': '2026-12-01'})
+        self.assertEqual(SchoolHoliday.objects.count(), 1)
+        self.client.post(url, {'action': 'remarks', 'remarks': '学校欠席\n代休\n\n早退\n代休'})
+        self.f.refresh_from_db()
+        self.assertEqual(rules.remark_options(self.f), ['学校欠席', '代休', '早退'])
+        html = self.client.get(url).content.decode()
+        self.assertIn('冬休み', html)
+        self.assertIn('算定時間数が未設定', html)
+        curl = reverse('schedules:jisseki_child_settings', args=[self.b.pk])
+        self.client.post(curl, {'action': 'setting', 'no_transport': '1'})
+        self.assertTrue(rules.child_setting(Beneficiary.objects.get(pk=self.b.pk)).no_transport)
+        self.client.post(curl, {'action': 'hours', 'valid_from': '2026-04-01', 'mon': '2', 'tue': '１．５', 'sat': ''})
+        row = CalcHours.objects.get(beneficiary=self.b)
+        self.assertEqual((row.mon, row.tue, row.sat), (Decimal('2'), Decimal('1.5'), None))
+        res = self.client.post(curl, {'action': 'hours', 'valid_from': '2026-04-01', 'mon': 'あ'}, follow=True)
+        self.assertContains(res, '月曜日の算定時間数が読めません')
+        self.assertContains(self.client.get(curl), '1.5')
+        c = self.client_class()
+        c.force_login(StaffAccount.objects.create_user('js_other', password='pw12345678', facility=self.other))
+        self.assertEqual(c.get(curl).status_code, 404)
+
+    def test_calendar_fees(self):
+        day = self.today.replace(day=1) + datetime.timedelta(days=40)
+        day = day.replace(day=10)
+        iso = day.isoformat()
+        url = reverse('family:staff_calendar')
+        self.client.post(url, {'ym': f'{day.year}-{day.month:02d}', 't_' + iso + '_0': 'プール', 'fee_school_' + iso + '_0': '５００円',
+                               'fee_pre_' + iso + '_0': '1,000', 'action': 'save'})
+        ev = DayEvent.objects.get(facility=self.f, date=day)
+        self.assertEqual((ev.fee_school, ev.fee_pre, ev.fee_school_book), (500, 1000, None))
+        html = self.client.get(url + f'?ym={day.year}-{day.month:02d}&edit=1').content.decode()
+        self.assertIn(f'name="fee_school_{iso}_0" value="500"', html)
+        v = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=day)
+        self.assertEqual(rules.month_rows(self.f, self.b, day, day)[0]['remark'], '参加費500円')
+        self.assertTrue(v.pk)
+
+    def test_merge_plan_sees_new_tables(self):
+        from beneficiaries import merge
+        other = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='一郎', date_of_birth=D(2016, 4, 1))
+        CalcHours.objects.create(beneficiary=self.b, valid_from=D(2026, 4, 1))
+        CalcHours.objects.create(beneficiary=other, valid_from=D(2026, 4, 1))
+        JissekiSign.objects.create(facility=self.f, beneficiary=self.b, year=2026, month=8, name='A')
+        JissekiSign.objects.create(facility=self.f, beneficiary=other, year=2026, month=8, name='B')
+        conflicts = merge.plan(self.b, other)['conflicts']
+        self.assertTrue(any('算定時間数' in c for c in conflicts))
+        self.assertTrue(any('保護者の確認' in c for c in conflicts))

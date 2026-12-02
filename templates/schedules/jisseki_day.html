@@ -15,12 +15,35 @@
   .jz-time small { font-weight: 400; color: #777; font-size: .75rem; }
   .jz-row.is-done { border-color: #b7dfc0; background: #f3fbf5; }
   .jz-row.is-warn { border-color: #e8b25a; background: #fff6e2; }
+  .jz-row.is-late { border-color: #e0a3a3; background: #fdeeee; }
+  .jz-row.is-late .jz-warn { color: #b3261e; }
   .jz-row.is-picked { box-shadow: 0 0 0 2px var(--color-primary, #4e7ea8) inset; }
   .jz-warn { margin-left: auto; font-size: .85rem; font-weight: 700; color: #a15c00; white-space: nowrap; }
   .jz-pad { flex: 0 0 56px; }
   .jz-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 8px; font-size: .9rem; }
   .jz-tools label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
   .jz-tools input { width: 22px; height: 22px; }
+  .jz-li { position: relative; }
+  .jz-edit-btn { flex: 0 0 auto; align-self: center; margin: 0 8px 0 0; font-size: .78rem; padding: 3px 8px; border-radius: 8px; border: 1px solid #b9c7d6; background: #fff; color: #3d5f80; white-space: nowrap; }
+  .jz-edit-btn[aria-expanded=true] { background: #3d5f80; color: #fff; }
+  .jz-badges { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px 8px 70px; margin-top: -6px; }
+  .jz-badge { font-size: .74rem; padding: 1px 8px; border-radius: 999px; background: #eef2f6; color: #3d5f80; }
+  .jz-badge.is-changed { background: #fff1d6; color: #7a4600; }
+  .jz-detail { border: 1px solid #cfd9e4; border-top: 0; border-radius: 0 0 14px 14px; background: #f7fafc; padding: 10px 14px 12px; margin-top: -8px; margin-bottom: 8px; }
+  .jz-detail .f { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+  .jz-detail .f > .t { flex: 0 0 88px; font-size: .85rem; font-weight: 700; color: #555; }
+  .jz-detail input[type=time] { font-size: 1rem; padding: 4px 6px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .jz-detail input[type=text] { flex: 1 1 200px; min-width: 0; font-size: 1rem; padding: 4px 8px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .jz-detail label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
+  .jz-detail input[type=radio], .jz-detail input[type=checkbox] { width: 20px; height: 20px; }
+  .jz-detail .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .jz-detail .chips button { font-size: .8rem; padding: 2px 10px; border-radius: 999px; border: 1px solid #cfc8bb; background: #fff; }
+  .jz-detail .hint { font-size: .78rem; color: #777; }
+  .jz-problems { background: #fdeeee; border: 1px solid #e0a3a3; color: #8c1d18; border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: .92rem; }
+  .jz-problems ul { margin: 6px 0 0; padding-left: 1.2em; max-height: 9.5em; overflow: auto; }
+  .jz-problems a { color: #8c1d18; }
+  .jz-quick { display: flex; gap: 6px; margin-top: 6px; font-size: .85rem; align-items: center; flex-wrap: wrap; }
+  .jz-quick button { padding: 3px 12px; border-radius: 999px; border: 1px solid #b9c7d6; background: #fff; }
   .jz-alert { background: #fff6e2; border: 1px solid #e8b25a; color: #7a4600; border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: .92rem; }
   .jz-bar { position: sticky; bottom: 0; z-index: 1040; margin-top: 14px; background: #fff; border: 1px solid #cfd9e4; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 14px rgba(0,0,0,.10); padding: 12px 14px; }
   .jz-bar-head { font-weight: 700; margin-bottom: 8px; }
@@ -43,11 +66,19 @@
 <div class="daywrap">
   {% include 'includes/day_nav.html' %}
 
+  {% if problems %}
+  <div class="jz-problems" role="alert"><i class="bi bi-exclamation-octagon-fill"></i> <b>{{ day.month }}月の入れ忘れが {{ problems|length }} 件あります</b>（前の日まで）
+    <ul>{% for p in problems %}<li>{% if p.absent and features.family_page %}<a href="{% url 'family:staff_absence' p.child.pk %}?date={{ p.date|date:'Y-m-d' }}">{% else %}<a href="{% url 'schedules:jisseki' %}?date={{ p.date|date:'Y-m-d' }}">{% endif %}{{ p.date|date:'n/j' }}　{{ p.child.full_name }} さん</a>：{{ p.text }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
   {% if warn_count %}
   <div class="jz-alert"><i class="bi bi-exclamation-triangle-fill"></i> 連絡帳は送ったのに、時間が入っていない子が {{ warn_count }} 人います。</div>
   {% endif %}
 
   {% if rows %}
+  {# 記録変更の欄の送り先（欄の input は form= でここを指す。先に置かないと、ラジオボタンの印が読み込みのときに混ざる） #}
+  {% for r in rows %}<form method="post" id="jz-e{{ r.visit.pk }}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="edit_visit" value="{{ r.visit.pk }}"></form>{% endfor %}
   <form method="post" id="jz-form">
     {% csrf_token %}
     <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
@@ -57,18 +88,53 @@
     </div>
     <ul class="daylist">
       {% for r in rows %}
-      <li>
-        <div class="dayitem jz-row {% if r.warn %}is-warn{% elif r.done %}is-done{% endif %}">
+      <li class="jz-li" id="v{{ r.visit.pk }}">
+        <div class="dayitem jz-row {% if r.late %}is-late{% elif r.warn %}is-warn{% elif r.done %}is-done{% endif %}">
           <label class="jz-check"><input type="checkbox" name="visit" value="{{ r.visit.pk }}" aria-label="{{ r.beneficiary.full_name }} さんを選ぶ"></label>
           <a class="jz-link" href="{% url 'schedules:jisseki_month' r.beneficiary.pk day.year day.month %}?back={{ day|date:'Y-m-d' }}">
             <span class="dayitem-name">{{ r.beneficiary.full_name }} <small>さん</small></span>
             {% if r.start or r.end %}
               <span class="jz-time">({{ r.start|time:'H:i' }}〜{{ r.end|time:'H:i' }}){% if r.from_journal %}<small>日誌より</small>{% endif %}</span>
             {% endif %}
-            {% if r.warn %}<span class="jz-warn"><i class="bi bi-exclamation-triangle-fill"></i> {% if r.partial %}終わりの時間が未入力{% else %}時間が未入力{% endif %}</span>
+            {% if r.warn or r.late %}<span class="jz-warn"><i class="bi bi-exclamation-triangle-fill"></i> {% if r.partial %}終わりの時間が未入力{% else %}時間が未入力{% endif %}</span>
             {% elif r.partial %}<span class="jz-warn">終わりの時間が未入力</span>{% endif %}
             <i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>
           </a>
+          <button type="button" class="jz-edit-btn" aria-expanded="false" aria-controls="jz-d{{ r.visit.pk }}">記録変更</button>
+        </div>
+        {% if r.x.form_changed or r.x.ride_changed or r.x.no_transport or r.x.own_remark or r.x.fee %}
+        <div class="jz-badges">
+          {% if r.x.form_changed and not r.x.preschool %}<span class="jz-badge is-changed">提供形態 {{ r.x.form }}</span>{% endif %}
+          {% if r.x.ride_changed or r.x.no_transport %}<span class="jz-badge{% if r.x.ride_changed %} is-changed{% endif %}">送迎 {% if r.x.pickup %}往{% endif %}{% if r.x.dropoff %}復{% endif %}{% if not r.x.pickup and not r.x.dropoff %}なし{% endif %}</span>{% endif %}
+          {% if r.x.fee %}<span class="jz-badge">参加費{{ r.x.fee }}円</span>{% endif %}
+          {% if r.x.own_remark %}<span class="jz-badge is-changed">{{ r.x.own_remark }}</span>{% endif %}
+        </div>
+        {% endif %}
+        <div class="jz-detail" id="jz-d{{ r.visit.pk }}" hidden>
+          <div class="f"><span class="t">時間</span>
+            <input type="time" name="start" form="jz-e{{ r.visit.pk }}" value="{{ r.start|time:'H:i' }}" step="300" aria-label="{{ r.beneficiary.full_name }} さんの始まり"> 〜
+            <input type="time" name="end" form="jz-e{{ r.visit.pk }}" value="{{ r.end|time:'H:i' }}" step="300" aria-label="{{ r.beneficiary.full_name }} さんの終わり">
+            {% if r.x.hours %}<span class="hint">算定時間数 {{ r.x.hours }}</span>{% endif %}
+          </div>
+          {% if not r.x.preschool %}
+          <div class="f"><span class="t">提供形態</span>
+            <label><input type="radio" name="form" value="1" form="jz-e{{ r.visit.pk }}"{% if r.x.form == '1' %} checked{% endif %}> 1</label>
+            <label><input type="radio" name="form" value="2" form="jz-e{{ r.visit.pk }}"{% if r.x.form == '2' %} checked{% endif %}> 2</label>
+            <span class="hint">自動では {{ r.x.auto_form }}（登校日 1・土日祝と長期休み 2）。代休の日は 2 に</span>
+          </div>
+          {% endif %}
+          <div class="f"><span class="t">送迎</span>
+            <label><input type="checkbox" name="pickup" value="1" form="jz-e{{ r.visit.pk }}"{% if r.x.pickup %} checked{% endif %}> 往</label>
+            <label><input type="checkbox" name="dropoff" value="1" form="jz-e{{ r.visit.pk }}"{% if r.x.dropoff %} checked{% endif %}> 復</label>
+            {% if r.x.no_transport %}<span class="hint">この子は「送迎なし」の設定です</span>{% endif %}
+          </div>
+          <div class="f"><span class="t">備考</span>
+            <input type="text" name="remark" form="jz-e{{ r.visit.pk }}" value="{{ r.x.own_remark }}" maxlength="100" list="jz-remarks" aria-label="{{ r.beneficiary.full_name }} さんの備考">
+            <span class="chips">{% for o in remark_options %}<button type="button" data-remark="{{ o }}">{{ o }}</button>{% endfor %}</span>
+            {% if r.x.fee %}<span class="hint w-100">参加費{{ r.x.fee }}円は、予定の参加費から自動で入ります</span>{% endif %}
+          </div>
+          <button type="submit" form="jz-e{{ r.visit.pk }}" class="btn btn-sm btn-primary">保存する</button>
+          <a class="small ms-2" href="{% url 'schedules:jisseki_child_settings' r.beneficiary.pk %}?back={{ day|date:'Y-m-d' }}">この子の設定（送迎なし・算定時間数など）</a>
         </div>
       </li>
       {% endfor %}
@@ -79,14 +145,16 @@
       <div class="jz-bar-times">
         <input type="time" name="start" id="jz-start" aria-label="始まりの時間" step="300">
         <span>〜</span>
-        <input type="time" name="end" id="jz-end" aria-label="終わりの時間" step="300">
+        <input type="time" name="end" id="jz-end" aria-label="終わりの時間" step="300" value="{{ default_end }}" data-default="{{ default_end }}">
       </div>
+      <div class="jz-quick">終わり：<button type="button" data-end="18:00">18:00</button><button type="button" data-end="16:00">16:00</button><span class="text-muted small">（この日の目安は {{ default_end }}）</span></div>
       <div class="jz-bar-btns">
         <button type="submit" name="action" value="set" class="btn btn-primary">時間を入れる</button>
         <button type="submit" name="action" value="clear" class="btn btn-outline-secondary" onclick="return confirm('チェックした子の時間を消します。よろしいですか？');">消す</button>
       </div>
     </div>
   </form>
+  <datalist id="jz-remarks">{% for o in remark_options %}<option value="{{ o }}">{% endfor %}</datalist>
   {% else %}
   <div class="day-empty">この日に来る予定の子はいません。<div class="small mt-1"><a href="{% url 'schedules:calendar' %}">予定</a>に来所予定を入れると、ここに並びます。</div></div>
   {% endif %}
@@ -109,7 +177,8 @@
   </ul>
   {% endif %}
 
-  <div class="text-center mt-3"><a href="{% url 'schedules:jisseki_print_all' day.year day.month %}?back={{ day|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-printer"></i> {{ day.month }}月の実績記録票を全員分印刷（様式５）</a></div>
+  <div class="text-center mt-3"><a href="{% url 'schedules:jisseki_print_all' day.year day.month %}?back={{ day|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-printer"></i> {{ day.month }}月の実績記録票を全員分印刷</a></div>
+  <div class="text-center mt-2"><a href="{% url 'schedules:jisseki_settings' %}?back={{ day|date:'Y-m-d' }}" class="small"><i class="bi bi-gear"></i> 実績記録票の設定（学校の長期休み・備考の選択肢）</a></div>
   {% if features.home_icons %}<div class="text-center mt-3"><a href="{% url 'facilities:home_icons' %}" class="small"><i class="bi bi-chevron-left"></i> ホームへ</a></div>{% endif %}
 </div>
 {% endblock %}
@@ -130,14 +199,37 @@
   }
   boxes.forEach(function (b) { b.addEventListener('change', refresh); });
   all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); refresh(); });
-  // 前に入れた時間を覚えておく（この端末だけ）
+  // 前に入れた始まりの時間を覚えておく（この端末だけ）。終わりは、その日の目安（平日 18:00・土日祝と長期休み 16:00）
   try {
     var last = JSON.parse(localStorage.getItem('jz-last') || 'null');
-    if (last) { start.value = last.s || ''; end.value = last.e || ''; }
+    if (last) { start.value = last.s || ''; }
   } catch (e) {}
   form.addEventListener('submit', function () {
-    try { if (start.value) localStorage.setItem('jz-last', JSON.stringify({s: start.value, e: end.value})); } catch (e) {}
+    try { if (start.value) localStorage.setItem('jz-last', JSON.stringify({s: start.value})); } catch (e) {}
   });
+  document.querySelectorAll('.jz-quick [data-end]').forEach(function (b) {
+    b.addEventListener('click', function () { end.value = b.dataset.end; });
+  });
+  // 記録変更：押すと、その子の欄が開く
+  document.querySelectorAll('.jz-edit-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var box = document.getElementById(b.getAttribute('aria-controls')), open = box.hidden;
+      box.hidden = !open;
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  });
+  document.querySelectorAll('.jz-detail [data-remark]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = b.closest('.f').querySelector('input[name=remark]'), v = b.dataset.remark;
+      if (input.value.split('・').indexOf(v) >= 0) return;
+      input.value = input.value ? input.value + '・' + v : v;
+    });
+  });
+  // 保存のあとは、その子の欄を開いておく
+  if (location.hash && /^#v\d+$/.test(location.hash)) {
+    var btn = document.querySelector(location.hash + ' .jz-edit-btn');
+    if (btn) btn.click();
+  }
   refresh();
 })();
 </script>

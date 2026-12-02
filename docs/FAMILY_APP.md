@@ -94,7 +94,7 @@ facility, child, guardian = ctx['facility'], ctx['child'], ctx['guardian']
 | 利用日申請 | 同上 | `yotei.apply_days(facility, child, days, via='parent', sender_name=services.sender_label(guardian), account=services.account_of(guardian))` | 日にちは `yotei.clean_days(values, yotei.parent_window())` に通す（あした〜92 日先）。承認なしで来所予定になる。休業日・予定のある日は入らない（戻り値の 2 つめ）。保護者の側からの取り消しは無い。**利用曜日の選び漏れ**（2026-11-25）：送信の前に `yotei.missing_regular_days(facility, child, はじめ, おわり, picked=選んだ日)` を見て、残った日があれば日ごとに「都合欠／利用」を必ず選んでもらう（選ばないと送れない）。利用曜日（児童台帳の `weekday_mon`〜`weekday_sat`）が無い子は空なので出さない。「都合欠」の日は `yotei.apply_personal_off(facility, child, guardian, days)`（欠席連絡・都合欠として残る。カレンダーの `off` に「都合欠」が付く） |
 | お知らせ | `notices.feed(facility, child)`・`notices.unread_count(facility, child)` | `notices.mark_read(facility, child, guardian)` | 送信済みで、その子が宛先のものだけ。下書き・取り下げたものは出ない |
 | 個別支援計画 | `family/views.py` の `PlanView` と同じ絞り込み（`current_step >= SupportPlan.STEP_CONSENT`、終了を除く）。欄の並びは `support_plans.sheet` | — | 担当者会議を終えた計画だけ。原案・アセスメントは出さない |
-| 実績記録票のサイン | — | — | 未着手（方法は成と相談） |
+| 実績記録票の確認（保護者等確認欄） | 月ごとの中身＝`schedules.jisseki_rules.month_rows(facility, child, はじめの日, おわりの日)`（日付・サービス提供の状況・開始／終了・送迎・備考。職員の画面・印刷と同じ）。確認ずみか＝`schedules.jisseki_rules.sign_of(child, year, month)`（`name`・`signed_at`） | `schedules.jisseki_rules.sign_month(facility, child, year, month, name, account=services.account_of(guardian))`（同じ月にもう一度なら上書き）。取り消し＝`unsign_month(child, year, month)` | 2026-12 成の要望：**月末にまとめて**、登録しておいた名前をボタンで入れる（手で書くサインではない）。名前は保護者アカウントの名前（`services.sender_label(guardian)` など）。入れた名前は、印刷の「保護者等確認欄」の全部の行に出る。開ける時期（月末から？）は成と相談 |
 
 関数の名前や引数は、使う前に `family/services.py`・`family/yotei.py`・`family/notices.py` で確かめてください。いまの保護者ページ（`family/views.py` の `FamilyMixin` を使う画面と `templates/family/`）が、同じ関数を使った動く見本です。
 

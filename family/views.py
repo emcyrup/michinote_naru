@@ -773,15 +773,17 @@ class StaffCalendarView(StaffCalendarMixin, View):
         if editing:
             # 編集の画面：日ごとに、予定（1 件以上）と、その見せる相手・詳しい内容
             for c in days:
-                rows = [{'title': e.title, 'detail': e.detail, 'gids': {g.pk for g in e.group_list}} for e in c['events']
-                        if e.title or e.detail.strip()] or [{'title': '', 'detail': '', 'gids': set()}]
+                rows = [{'title': e.title, 'detail': e.detail, 'gids': {g.pk for g in e.group_list},
+                         'fees': [(f, label, getattr(e, f)) for f, label in DayEvent.FEE_CHOICES], 'has_fee': e.has_fee}
+                        for e in c['events'] if e.title or e.detail.strip() or e.has_fee] or \
+                    [{'title': '', 'detail': '', 'gids': set(), 'fees': [(f, label, None) for f, label in DayEvent.FEE_CHOICES]}]
                 for i, r in enumerate(rows):
                     r['i'] = i
                 c['rows'] = rows
         return render(request, 'family/staff_calendar.html', {
             **view, 'editing': editing, 'cal_day_base': reverse('family:staff_calendar') + 'day/', 'cal_query': '&edit=1' if editing else '',
             'days': days, 'title_max': DayEvent.TITLE_MAX, 'detail_max': DayEvent.DETAIL_MAX, 'max_per_day': DayEvent.MAX_PER_DAY,
-            'notice_groups': yotei.facility_groups(self.facility) if editing else [],
+            'notice_groups': yotei.facility_groups(self.facility) if editing else [], 'fee_choices': DayEvent.FEE_CHOICES,
             'groups': yotei.unseen_groups(self.facility) if self.facility.use_family_page else [],
         })
 
@@ -807,7 +809,8 @@ class StaffCalendarView(StaffCalendarMixin, View):
                         continue
                     picked = request.POST.getlist(f'g_{iso}_{i}')
                     entries.append({'title': request.POST.get(f't_{iso}_{i}', ''), 'detail': request.POST.get(f'm_{iso}_{i}', ''),
-                                    'group_ids': [] if 'all' in picked else picked})
+                                    'group_ids': [] if 'all' in picked else picked,
+                                    'fees': {f: request.POST.get(f'{f}_{iso}_{i}', '') for f in DayEvent.FEE_FIELDS}})
                 changed += yotei.save_day(self.facility, d, f'c_{iso}' in request.POST, entries, request.user)
             d += datetime.timedelta(days=1)
         messages.success(request, f'{changed} 日ぶんの予定を保存しました。' if changed else '変わったところはありません。')

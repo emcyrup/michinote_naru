@@ -133,7 +133,7 @@ class JissekiTests(TestCase):
         self.assertIn('見本 太郎', html)
         self.assertIn(f'name="s_{self.v_taro.pk}"', html)
         self.assertIn(f'name="s_{v2.pk}"', html)
-        self.assertIn('迎え', html)
+        self.assertIn('送迎 往復', html)
         res = self.client.post(url, {f's_{self.v_taro.pk}': '16:00', f'e_{self.v_taro.pk}': '18:15',
                                      f's_{v2.pk}': '18:00', f'e_{v2.pk}': '17:00', 'back': self.today.isoformat()}, follow=True)
         self.assertContains(res, '1 日ぶんを保存しました。')
