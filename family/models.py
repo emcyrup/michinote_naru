@@ -274,9 +274,25 @@ class DayEvent(models.Model):
     title = models.CharField(max_length=TITLE_MAX, blank=True, verbose_name='予定（日付の下に出す）')
     is_closed = models.BooleanField(default=False, verbose_name='休業日')
     detail = models.TextField(blank=True, verbose_name='詳しい内容（持ち物・参加費など）')
+    # 参加費（円）。実績記録票の備考に「参加費◯円」として入る。子どもの区分（未就学か・手帳の有無）で選ぶ
+    FEE_CHOICES = [('fee_pre_book', '未就学・手帳あり'), ('fee_pre', '未就学・手帳なし'),
+                   ('fee_school_book', '小学生以上・手帳あり'), ('fee_school', '小学生以上・手帳なし')]
+    FEE_FIELDS = [k for k, _ in FEE_CHOICES]
+    fee_pre_book = models.PositiveIntegerField(null=True, blank=True, verbose_name='参加費（未就学・手帳あり）')
+    fee_pre = models.PositiveIntegerField(null=True, blank=True, verbose_name='参加費（未就学・手帳なし）')
+    fee_school_book = models.PositiveIntegerField(null=True, blank=True, verbose_name='参加費（小学生以上・手帳あり）')
+    fee_school = models.PositiveIntegerField(null=True, blank=True, verbose_name='参加費（小学生以上・手帳なし）')
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name='+', verbose_name='最後に書いた職員')
+
+    @property
+    def fee_values(self):
+        return tuple(getattr(self, f) for f in self.FEE_FIELDS)
+
+    @property
+    def has_fee(self):
+        return any(self.fee_values)
 
     class Meta:
         verbose_name = '予定（カレンダー）'

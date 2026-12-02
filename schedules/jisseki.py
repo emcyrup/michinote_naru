@@ -89,6 +89,16 @@ def day_rows(facility, day):
         rows.append(r)
     absent_rows = [_row(v, None) for v in absent]
     _mark_absences(facility, absent_rows)
+    # 利用日申請の「都合欠」の日は、実績記録票に載せない（欠席時対応加算を「該当」にした日は載せる）
+    from .jisseki_rules import personal_off_days_all
+    off = personal_off_days_all(facility, day)
+    absent_rows = [r for r in absent_rows if not (r['visit'].beneficiary_id in off and r.get('addon') != 'yes')]
+    # 記録変更の欄（提供形態・送迎・算定時間数・備考）
+    from .jisseki_rules import day_details
+    details = day_details(facility, day, [r['visit'] for r in rows])
+    for r in rows:
+        r['x'] = details[r['visit'].pk]
+        r['late'] = not r['done'] and day < datetime.date.today()          # 前の日までの入れ忘れは赤
     return rows, absent_rows
 
 
@@ -126,29 +136,26 @@ def check_times(start, end, raw_start='', raw_end=''):
 
 
 def month_sheet(facility, child, year, month):
-    """子ども 1 人の 1 か月ぶん：来所予定のある日を並べる"""
+    """子ども 1 人の 1 か月ぶん：実績記録票に載る日（jisseki_rules.month_rows。利用日申請の「都合欠」は載せない）"""
+    from . import jisseki_rules as rules
     first = datetime.date(year, month, 1)
     last = datetime.date(year, month, calendar.monthrange(year, month)[1])
-    visits = list(ScheduledVisit.objects.filter(facility=facility, beneficiary=child, date__range=(first, last))
-                  .select_related('beneficiary').order_by('date'))
-    recs = _records(facility, [child.pk], [v.date for v in visits])
-    today = datetime.date.today()
-    rows = []
-    for v in visits:
-        r = _row(v, recs.get((child.pk, v.date)))
-        r['weekday'] = WEEK_JP[v.date.weekday()]
-        r['missing'] = not r['absent'] and not r['done'] and v.date <= today
-        rows.append(r)
-    _mark_absences(facility, rows)
+    rows = rules.month_rows(facility, child, first, last)
+    for r in rows:
+        r['weekday'] = WEEK_JP[r['date'].weekday()]
+        r['done'] = bool(r['start'] and r['end'])
+        r['partial'] = bool(r['start'] or r['end']) and not r['done']
+        r['missing'] = not r['absent'] and bool(r['problems'])
     used = [r for r in rows if not r['absent'] and (r['done'] or r['partial'])]
     total = sum(r['minutes'] or 0 for r in rows if not r['absent'])
     prev_m = first - datetime.timedelta(days=1)
     next_m = last + datetime.timedelta(days=1)
     return {
-        'rows': rows, 'first': first, 'last': last,
+        'rows': rows, 'first': first, 'last': last, 'preschool': rules.is_preschool(child, first),
         'days_used': len(used), 'days_absent': sum(1 for r in rows if r['absent']),
         'days_absent_addon': sum(1 for r in rows if r['absent'] and r.get('addon') == 'yes'),
         'days_absent_unset': sum(1 for r in rows if r['absent'] and not r.get('addon')),
         'days_missing': sum(1 for r in rows if r['missing']), 'total': fmt_minutes(total) if total else '',
-        'prev_month': prev_m, 'next_month': next_m,
+        'prev_month': prev_m, 'next_month': next_m, 'sign': rules.sign_of(child, year, month),
+        'no_hours': not rules.hours_table(child, last),
     }

@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block title %}実績記録票の設定 — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}実績記録票の設定{% endblock %}
+{% block nav_jisseki %}active{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}
+<style>
+  .js-card { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .js-card h2 { font-size: 1.05rem; font-weight: 700; margin: 0 0 4px; }
+  .js-card .lead { font-size: .85rem; color: #666; margin-bottom: 10px; }
+  .js-list { list-style: none; padding: 0; margin: 0 0 10px; }
+  .js-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #eee9e0; }
+  .js-list li:first-child { border-top: 0; }
+  .js-list .grow { flex: 1 1 auto; }
+  .js-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .js-add input { font-size: 1rem; padding: 4px 8px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .js-add input[type=text] { flex: 1 1 140px; min-width: 0; }
+  .js-card textarea { width: 100%; font-size: 1rem; padding: 8px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .js-kids { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  .js-kids th { font-size: .78rem; color: #555; background: #f3f0ea; padding: 6px 4px; text-align: center; font-weight: 700; white-space: nowrap; }
+  .js-kids td { border-top: 1px solid #eee9e0; padding: 6px 4px; text-align: center; font-variant-numeric: tabular-nums; }
+  .js-kids td.name { text-align: left; white-space: nowrap; }
+  .js-kids .none { color: #b3261e; font-size: .8rem; }
+  @media (max-width: 600px) { .js-kids .wd { display: none; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="js-card">
+    <h2>学校の長期休み</h2>
+    <div class="lead">この期間の利用は、実績記録票の提供形態が「2」になります（土日祝は、入れなくても 2）。代休の日は、その日の「記録変更」で 2 にします。</div>
+    <ul class="js-list">
+      {% for h in holidays %}
+      <li><span class="grow"><b>{{ h.name|default:'長期休み' }}</b>　{{ h.start|date:'Y/n/j' }}〜{{ h.end|date:'n/j' }}</span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="del_holiday"><input type="hidden" name="pk" value="{{ h.pk }}">
+          <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('{{ h.name|default:'長期休み'|escapejs }} を消しますか？');">消す</button></form></li>
+      {% empty %}<li class="text-muted small">まだありません。</li>{% endfor %}
+    </ul>
+    <form method="post" class="js-add">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="add_holiday">
+      <input type="text" name="name" maxlength="40" placeholder="名前（例：冬休み）" aria-label="名前">
+      <input type="date" name="start" required aria-label="はじめ"> 〜 <input type="date" name="end" required aria-label="おわり">
+      <button type="submit" class="btn btn-sm btn-primary">足す</button>
+    </form>
+  </div>
+
+  <div class="js-card">
+    <h2>備考の選択肢</h2>
+    <div class="lead">「記録変更」の備考の欄で、押すと入る言葉です。1 行に 1 つ。空にすると「{{ remark_default|linebreaksbr }}」にもどります。参加費は、予定（カレンダー）に入れた参加費から自動で入ります。欠席の日は、欠席時の対応の記録の欠席理由が入ります。</div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="remarks">
+      <textarea name="remarks" rows="5" placeholder="{{ remark_default }}" aria-label="備考の選択肢">{{ remark_text }}</textarea>
+      <button type="submit" class="btn btn-sm btn-primary mt-2">保存する</button>
+    </form>
+  </div>
+
+  <div class="js-card">
+    <h2>子どもごとの設定</h2>
+    <div class="lead">名前を押すと、送迎なし・手帳（参加費の区分）・算定時間数（曜日ごと）を入れられます。算定時間数が無い子は、実績記録票の欄が空になります。</div>
+    <table class="js-kids">
+      <thead><tr><th style="text-align:left;">名前</th><th>送迎</th><th>手帳</th>{% for _, label in children.0.hours %}<th class="wd">{{ label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for c in children %}
+        <tr><td class="name"><a href="{% url 'schedules:jisseki_child_settings' c.pk %}{% if back %}?back={{ back }}{% endif %}">{{ c.full_name }}</a></td>
+          <td>{% if c.setting.no_transport %}なし{% else %}往復{% endif %}</td><td>{% if c.setting.has_handbook %}あり{% else %}−{% endif %}</td>
+          {% if c.has_hours %}{% for _, v in c.hours %}<td class="wd">{{ v }}</td>{% endfor %}{% else %}<td class="wd none" colspan="7">算定時間数が未設定</td>{% endif %}</tr>
+        {% empty %}<tr><td colspan="10" class="text-muted">利用者がいません。</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="text-center mt-3"><a href="{% url 'schedules:jisseki' %}{% if back %}?date={{ back }}{% endif %}" class="small"><i class="bi bi-chevron-left"></i> 実績記録票へ</a></div>
+</div>
+{% endblock %}

@@ -22,6 +22,8 @@
   .rows td { height: 7.6mm; }
   .rows th { font-size: 7.5px; line-height: 1.15; }
   .rows .d { font-size: 10px; }
+  .rows .sign { font-size: 9px; }
+  .rows .rm { font-size: 7.5px; text-align: left; line-height: 1.15; }
   .sum td { height: 6mm; }
   .slash { background: linear-gradient(to top right, transparent calc(50% - .5px), #000, transparent calc(50% + .5px)); }
   .foot { margin-top: 6px; display: flex; justify-content: space-between; align-items: flex-end; }
@@ -38,7 +40,7 @@
 </head>
 <body>
 <div class="toolbar">
-  <div class="note">算定時間数・保護者等確認欄・備考は空欄です（手書きの欄）。提供形態は、土日祝と学校休業日の区分の日を 2、ほかを 1 にしています。</div>
+  <div class="note">未就学の子は児童発達支援（様式３）、ほかは放課後等デイサービス（様式５）で出します。延長支援加算などの加算は、請求の画面でその日に付けたものです。</div>
   <a class="outline" href="{% if one %}{% url 'schedules:jisseki_month' one.pk year month %}{% if back %}?back={{ back }}{% endif %}{% else %}{% url 'schedules:jisseki' %}{% if back %}?date={{ back }}{% endif %}{% endif %}">もどる</a>
   <button type="button" id="print-btn">印刷する</button>
 </div>
@@ -46,8 +48,8 @@
 <div class="page">
   <div class="top">
     <div class="ym">令和　{{ reiwa }}　年　{{ month }}　月分</div>
-    <h1>放課後等デイサービス提供実績記録票</h1>
-    <div class="form">（様式５）</div>
+    <h1>{% if s.kind == 'jihatsu' %}児童発達支援提供実績記録票{% else %}放課後等デイサービス提供実績記録票{% endif %}</h1>
+    <div class="form">（様式{% if s.kind == 'jihatsu' %}３{% else %}５{% endif %}）</div>
   </div>
   <table class="head">
     <colgroup><col style="width:9%">{% for _ in s.cert_digits %}<col class="box">{% endfor %}<col style="width:10%"><col style="width:10%"><col style="width:9%">{% for _ in s.office_digits %}<col class="box">{% endfor %}</colgroup>
@@ -60,30 +62,36 @@
       <td class="lbl" style="height:30px;">給付決定保護者氏名<br>(障害児氏名)</td>
       <td colspan="12" class="big" style="text-align:left;padding-left:6px;">{{ s.guardian_name }}{% if s.guardian_name %}　{% endif %}（{{ s.child.full_name }}）</td>
       <td class="lbl">事業者及び<br>その事業所</td>
-      <td colspan="10" class="big">放課後等デイサービス<br>{{ facility.name }}</td>
+      <td colspan="10" class="big">{% if s.kind == 'jihatsu' %}児童発達支援{% else %}放課後等デイサービス{% endif %}<br>{{ facility.name }}</td>
     </tr>
   </table>
 
   <table class="rows" style="margin-top:6px;">
+    {% if s.kind == 'jihatsu' %}
     <colgroup>
+      <col style="width:5%"><col style="width:4.5%"><col style="width:9%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:6%">
+      <col style="width:3.8%"><col style="width:3.8%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:5.5%"><col style="width:8.6%"><col style="width:10%">
+    </colgroup>
+    {% else %}<colgroup>
       <col style="width:5%"><col style="width:4.5%"><col style="width:9%"><col style="width:6%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:5.5%">
       <col style="width:3.8%"><col style="width:3.8%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:5.2%"><col style="width:8.6%"><col style="width:11%">
     </colgroup>
+    {% endif %}
     <tr><th rowspan="3">日<br>付</th><th rowspan="3">曜<br>日</th><th colspan="11">サービス提供実績</th><th rowspan="3">保護者等<br>確認欄</th><th rowspan="3">備考</th></tr>
-    <tr><th rowspan="2">サービス提供の状況</th><th rowspan="2">提供形態</th><th rowspan="2">開始時間</th><th rowspan="2">終了時間</th><th rowspan="2">算定<br>時間数</th><th colspan="2">送迎加算</th>
-        <th rowspan="2">家族支援<br>加算</th><th rowspan="2">延長支援<br>加算</th><th rowspan="2">集中的<br>支援加算</th><th rowspan="2">専門的支援<br>加算<br>（支援実施時）</th></tr>
+    <tr><th rowspan="2">サービス提供の状況</th>{% if s.kind != 'jihatsu' %}<th rowspan="2">提供形態</th>{% endif %}<th rowspan="2">開始時間</th><th rowspan="2">終了時間</th><th rowspan="2">算定<br>時間数</th><th colspan="2">送迎加算</th>
+        <th rowspan="2">家族支援<br>加算</th><th rowspan="2">延長支援<br>加算</th><th rowspan="2">集中的<br>支援加算</th><th rowspan="2">専門的支援<br>加算<br>（支援実施時）</th>{% if s.kind == 'jihatsu' %}<th rowspan="2">子育て<br>サポート<br>加算</th>{% endif %}</tr>
     <tr><th>往</th><th>復</th></tr>
     {% for r in pg.rows %}
-    <tr><td class="d">{{ r.date.day }}</td><td class="d">{{ r.weekday }}</td><td class="d">{{ r.state }}</td><td class="d">{{ r.form }}</td>
-        <td class="d">{{ r.start|time:'G:i' }}</td><td class="d">{{ r.end|time:'G:i' }}</td><td></td>
-        <td class="d">{{ r.pickup }}</td><td class="d">{{ r.dropoff }}</td><td class="d">{{ r.family }}</td><td class="d">{{ r.extend }}</td><td class="d">{{ r.intensive }}</td><td class="d">{{ r.special }}</td><td></td><td></td></tr>
+    <tr><td class="d">{{ r.date.day }}</td><td class="d">{{ r.weekday }}</td><td class="d">{{ r.state }}</td>{% if s.kind != 'jihatsu' %}<td class="d">{{ r.form }}</td>{% endif %}
+        <td class="d">{{ r.start|time:'G:i' }}</td><td class="d">{{ r.end|time:'G:i' }}</td><td class="d">{{ r.hours }}</td>
+        <td class="d">{{ r.pickup }}</td><td class="d">{{ r.dropoff }}</td><td class="d">{{ r.family }}</td><td class="d">{{ r.extend }}</td><td class="d">{{ r.intensive }}</td><td class="d">{{ r.special }}</td>{% if s.kind == 'jihatsu' %}<td class="d">{{ r.kosodate }}</td>{% endif %}<td class="sign">{{ r.sign }}</td><td class="rm">{{ r.remark }}</td></tr>
     {% endfor %}
     {% for _ in pg.blank %}<tr>{% for _ in "123456789012345" %}<td></td>{% endfor %}</tr>{% endfor %}
     <tr class="sum">
-      <td colspan="7">合計</td>
+      <td colspan="{% if s.kind == 'jihatsu' %}6{% else %}7{% endif %}">合計</td>
       {% if forloop.last %}
-      <td>{{ s.totals.pickup }}回</td><td>{{ s.totals.dropoff }}回</td><td>{{ s.totals.family }}回</td><td>{{ s.totals.extend }}回</td><td>{{ s.totals.intensive }}回</td><td>{{ s.totals.special }}回</td>
-      {% else %}<td>回</td><td>回</td><td>回</td><td>回</td><td>回</td><td>回</td>{% endif %}
+      <td>{{ s.totals.pickup }}回</td><td>{{ s.totals.dropoff }}回</td><td>{{ s.totals.family }}回</td><td>{{ s.totals.extend }}回</td><td>{{ s.totals.intensive }}回</td><td>{{ s.totals.special }}回</td>{% if s.kind == 'jihatsu' %}<td>{{ s.totals.kosodate }}回</td>{% endif %}
+      {% else %}<td>回</td><td>回</td><td>回</td><td>回</td><td>回</td><td>回</td>{% if s.kind == 'jihatsu' %}<td>回</td>{% endif %}{% endif %}
       <td class="slash"></td><td></td>
     </tr>
   </table>

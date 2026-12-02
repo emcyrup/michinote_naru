@@ -32,10 +32,13 @@ UNIQUE_BY = {
     'copaymentmanagement': (('year_month',), '上限額管理'),
     'contact_books': (('date',), '連絡帳'),
     'absence_records': (('date',), '欠席時の対応の記録'),
+    'calc_hours': (('valid_from',), '算定時間数'),
+    'jisseki_signs': (('year', 'month'), '実績記録票の保護者の確認'),
 }
 # 同じものが両方にあれば、消すほうのぶんを捨てるもの：{関連の名前: 同じかどうかを見る欄}（例：同じお知らせが 2 人に届いている）
 DROP_DUPLICATES = {'notices_received': 'notice_id', 'route_pattern_stops': 'pattern_id', 'day_route_stops': 'route_id'}
-ONE_TO_ONE = {'therapy_profile': '療育記録の留意点', 'transport': '送迎の設定', 'health_profile': '健康の基本情報'}
+ONE_TO_ONE = {'therapy_profile': '療育記録の留意点', 'transport': '送迎の設定', 'health_profile': '健康の基本情報',
+              'jisseki_setting': '実績記録票の子どもの設定'}
 
 
 def _norm(text):
