@@ -17,7 +17,8 @@ from django.views import View
 from facilities.models import Facility
 from family import accounts, notices, services, yotei
 from family.models import ContactBook, FamilyMessage, ParentNote
-from schedules.daylist import day_nav, parse_day
+from schedules import jisseki_rules
+from schedules.daylist import WEEK_JP, day_nav, parse_day
 
 from . import auth
 
@@ -32,7 +33,7 @@ ICONS = [
     {'key': 'absence', 'label': '欠席連絡', 'icon': '', 'text': '欠', 'url': 'familyapp:absence'},
     {'key': 'message', 'label': 'その他の連絡', 'icon': 'bi-telephone', 'url': 'familyapp:message'},
     {'key': 'request', 'label': '利用日申請', 'icon': 'bi-calendar3', 'url': 'familyapp:calendar'},
-    {'key': 'jisseki', 'label': '実績記録票', 'icon': 'bi-clipboard-check', 'url': 'familyapp:record', 'soon': True},
+    {'key': 'jisseki', 'label': '実績記録票', 'icon': 'bi-clipboard-check', 'url': 'familyapp:record'},
     {'key': 'plan', 'label': '個別支援計画', 'icon': 'bi-file-earmark-text', 'url': 'familyapp:plan'},
 ]
 
@@ -222,12 +223,82 @@ class ChildSelectView(FamilyView):
         return redirect('familyapp:home')
 
 
+def _month_nav(year, month, today):
+    prev_day = datetime.date(year, month, 1) - datetime.timedelta(days=1)
+    next_day = _first_of_next_month(datetime.date(year, month, 1))
+    return {
+        'year': year, 'month': month, 'ym': f'{year}-{month:02d}',
+        'prev_ym': f'{prev_day.year}-{prev_day.month:02d}',
+        'next_ym': f'{next_day.year}-{next_day.month:02d}',
+        'this_ym': f'{today.year}-{today.month:02d}',
+        'is_this_month': (year, month) == (today.year, today.month),
+    }
+
+
+def _record_sign_open(year, month, today):
+    """実績記録票の確認ボタンを押せる月か（今月および過去の月。未来の月はまだ押せない）"""
+    return (year, month) <= (today.year, today.month)
+
+
+def _default_sign_name(guardian, sign=None):
+    """保護者等確認欄の既定の名前（確認済みならその名前、未確認なら登録済みの保護者名）"""
+    if sign and sign.name:
+        return sign.name
+    return (guardian.full_name or guardian.last_name or '').strip()
+
+
 class RecordView(FamilyView):
-    """実績記録票（保護者サイン）：方法が決まるまで「準備中」"""
+    """実績記録票の確認と保護者等確認欄（月末にまとめてボタンで確認する。2026-12 成の要望）"""
+    template_name = 'familyapp/record.html'
+
+    def context(self, year, month, **extra):
+        today = timezone.localdate()
+        first, last = yotei.month_span(year, month)
+        raw_rows = jisseki_rules.month_rows(self.facility, self.child, first, last, today=today)
+        rows = [{**r, 'weekday': WEEK_JP[r['date'].weekday()], 'is_future': r['date'] > today} for r in raw_rows]
+        sign = jisseki_rules.sign_of(self.child, year, month)
+        preschool = jisseki_rules.is_preschool(self.child, first)
+        days_used = sum(1 for r in rows if not r['absent'] and r['start'] and r['end'])
+        days_planned = sum(1 for r in rows if not r['absent'] and not (r['start'] and r['end']))
+        days_absent = sum(1 for r in rows if r['absent'])
+        has_problems = any(r['problems'] for r in rows)
+        has_future = any(r['is_future'] for r in rows)
+        sign_open = _record_sign_open(year, month, today)
+        return {
+            **_month_nav(year, month, today),
+            'rows': rows, 'sign': sign, 'preschool': preschool,
+            'days_used': days_used, 'days_planned': days_planned, 'days_absent': days_absent,
+            'has_problems': has_problems, 'has_future': has_future,
+            'sign_open': sign_open, 'can_sign': sign_open and bool(rows),
+            'sign_name': extra.pop('sign_name', _default_sign_name(self.guardian, sign)),
+            **extra,
+        }
 
     def get(self, request):
-        item = next(it for it in ICONS if it['key'] == 'jisseki')
-        return self.page('familyapp/soon.html', item=item)
+        year, month = yotei.parse_ym(request.GET.get('ym'))
+        return self.page(self.template_name, **self.context(year, month, done=request.GET.get('done', '')))
+
+    def post(self, request):
+        year, month = yotei.parse_ym(request.POST.get('ym'))
+        ym = f'{year}-{month:02d}'
+        action = request.POST.get('action', 'sign')
+        if action == 'unsign':
+            jisseki_rules.unsign_month(self.child, year, month)
+            return redirect(f'{reverse("familyapp:record")}?ym={ym}&done=unsigned')
+        today = timezone.localdate()
+        first, last = yotei.month_span(year, month)
+        rows = jisseki_rules.month_rows(self.facility, self.child, first, last, today=today)
+        if not _record_sign_open(year, month, today) or not rows:
+            return self.page(self.template_name, status=400, **self.context(
+                year, month, error='この月の実績記録票はまだ確認できません。'))
+        name = (request.POST.get('name') or '').strip()
+        try:
+            jisseki_rules.sign_month(self.facility, self.child, year, month, name,
+                                     account=services.account_of(self.guardian))
+        except ValueError:
+            return self.page(self.template_name, status=400, **self.context(
+                year, month, sign_name=name, error='確認者のお名前を入力してください。'))
+        return redirect(f'{reverse("familyapp:record")}?ym={ym}&done=signed')
 
 
 # ---------------------------------------------------------------- 連絡帳

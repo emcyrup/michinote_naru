@@ -474,11 +474,93 @@ class ScreenTests(FamilyAppTestCase):
     # ---- 個別支援計画・実績記録票・そのほか
     def test_plan_record_manifest_and_404(self):
         self.assertContains(self.client.get(reverse('familyapp:plan')), '確認できる個別支援計画は、まだありません')
-        self.assertContains(self.client.get(reverse('familyapp:record')), '準備中')
+        self.assertContains(self.client.get(reverse('familyapp:record')), 'この月の利用実績・予定はありません')
         r = self.client.get(reverse('familyapp:manifest'))
         self.assertEqual(r.json()['start_url'], '/')
         self.assertIn('見本の事業所', r.json()['name'])
         self.assertEqual(self.client.get('/nai/').status_code, 404)
+
+    def test_record_rows_sign_resign_and_unsign(self):
+        from family.models import AbsenceRecord
+        from schedules import jisseki_rules
+        from schedules.models import CalcHours
+
+        day_use = self.today.replace(day=1)
+        day_abs = day_use + datetime.timedelta(days=1)
+        day_off = day_use + datetime.timedelta(days=2)
+        ym = f'{day_use.year}-{day_use.month:02d}'
+
+        # 算定時間数
+        CalcHours.objects.create(beneficiary=self.taro, valid_from=day_use,
+                                 mon=3, tue=3, wed=3, thu=3, fri=3, sat=5, sun=5)
+        # 来所日
+        ScheduledVisit.objects.create(
+            facility=self.f, beneficiary=self.taro, date=day_use,
+            actual_start=datetime.time(14, 0), actual_end=datetime.time(18, 0), remark='代休')
+        # 欠席日（欠席時対応加算＝該当・欠席理由つき）
+        ScheduledVisit.objects.create(
+            facility=self.f, beneficiary=self.taro, date=day_abs, status=ScheduledVisit.STATUS_ABSENT)
+        AbsenceRecord.objects.create(
+            facility=self.f, beneficiary=self.taro, date=day_abs,
+            addon=AbsenceRecord.ADDON_YES, reasons=['fever'])
+        # 利用日申請の「都合欠」は載せない
+        yotei.apply_personal_off(self.f, self.taro, self.mother_taro, [day_off])
+        # よその子の実績は見えない
+        ScheduledVisit.objects.create(
+            facility=self.f, beneficiary=self.jiro, date=day_use,
+            actual_start=datetime.time(10, 0), actual_end=datetime.time(12, 0), remark='よその備考')
+
+        url = reverse('familyapp:record')
+        r = self.client.get(f'{url}?ym={ym}')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Cache-Control'], 'no-store')
+        self.assertContains(r, '14:00 〜 18:00')
+        self.assertContains(r, '送迎：往・復')
+        self.assertContains(r, '代休')
+        self.assertContains(r, '欠席')
+        self.assertNotContains(r, 'よその備考')
+        self.assertNotContains(r, f'{day_off.day}日<small>')
+        self.assertContains(r, 'value="見本 母"')
+
+        # 確認する
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
+        self.assertRedirects(r, f'{url}?ym={ym}&done=signed')
+        sign = jisseki_rules.sign_of(self.taro, day_use.year, day_use.month)
+        self.assertIsNotNone(sign)
+        self.assertEqual(sign.name, '見本')
+        self.assertEqual(sign.account, self.account)
+        self.assertIsNone(jisseki_rules.sign_of(self.hana, day_use.year, day_use.month))
+
+        # 確認済み表示と上書き
+        r = self.client.get(f'{url}?ym={ym}&done=signed')
+        self.assertContains(r, '確認済み：見本')
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本 母'})
+        self.assertRedirects(r, f'{url}?ym={ym}&done=signed')
+        self.assertEqual(jisseki_rules.sign_of(self.taro, day_use.year, day_use.month).name, '見本 母')
+
+        # 名前が空ならエラー
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '   '})
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, '確認者のお名前を入力してください', status_code=400)
+
+        # 取り消し
+        r = self.client.post(url, {'ym': ym, 'action': 'unsign'})
+        self.assertRedirects(r, f'{url}?ym={ym}&done=unsigned')
+        self.assertIsNone(jisseki_rules.sign_of(self.taro, day_use.year, day_use.month))
+
+    def test_record_future_month_cannot_be_signed(self):
+        from schedules import jisseki_rules
+
+        nxt = views._first_of_next_month(self.today)
+        ym = f'{nxt.year}-{nxt.month:02d}'
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=nxt)
+
+        url = reverse('familyapp:record')
+        r = self.client.get(f'{url}?ym={ym}')
+        self.assertContains(r, 'この月の利用が始まってから確認できます')
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNone(jisseki_rules.sign_of(self.taro, nxt.year, nxt.month))
 
     def test_dev_banner_only_on_dev_and_local_hosts(self):
         hosts = ['st-naru-family.example.test', 'naru-family.example.test', 'localhost']

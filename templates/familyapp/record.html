@@ -1,0 +1,145 @@
+{% extends 'familyapp/base.html' %}
+{% block title %}実績記録票 — {{ year }}年{{ month }}月{% endblock %}
+{% block extra_css %}
+{% include 'family/_cal_style.html' %}
+<style>
+  .rec-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .92rem; }
+  .rec-sum b { font-size: 1.05rem; }
+  .rec-kind { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f3f0ea; color: #5c5349; }
+  .rec-status { display: inline-flex; align-items: center; gap: 5px; font-size: .85rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+  .rec-status.is-done { background: #e8f5ec; color: #1f6b3a; }
+  .rec-status.is-wait { background: #fff4e5; color: #8a5200; }
+  .rec-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
+  .rec-row { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 12px 14px; }
+  .rec-row.is-absent { background: #f7f6f4; border-color: #e2dfd9; }
+  .rec-row.is-problem { border-color: #e6b8b3; background: #fff9f8; }
+  .rec-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .rec-date { font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums; }
+  .rec-date small { font-weight: 400; color: #777; }
+  .rec-date.is-sat small { color: #2c63b0; }
+  .rec-date.is-sun small { color: #c0392b; }
+  .rec-time { font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums; color: #2f2a24; }
+  .rec-time.is-muted { font-weight: 400; font-size: .88rem; color: #8a8378; }
+  .rec-time.is-warn { font-size: .88rem; color: #b3261e; }
+  .rec-state { display: inline-block; font-size: .82rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #ebe7e0; color: #555; }
+  .rec-state.is-warn { background: #fdeeee; color: #b3261e; }
+  .rec-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .rec-chip { font-size: .78rem; padding: 2px 8px; border-radius: 8px; background: #f3f0ea; color: #524b42; }
+  .rec-remark { margin-top: 6px; font-size: .84rem; color: #5c5349; line-height: 1.4; }
+  .rec-sign { margin-top: 16px; }
+  .rec-sign-title { font-weight: 700; font-size: 1rem; margin-bottom: 6px; }
+  .rec-sign-note { font-size: .82rem; color: #6b6257; line-height: 1.5; margin-bottom: 10px; }
+  .rec-sign-done { background: #eef8f1; border: 1px solid #bfe2c9; border-radius: 12px; padding: 12px 14px; color: #1f5c34; }
+  .rec-sign-done .who { font-size: 1.05rem; font-weight: 700; }
+  .rec-sign-done .when { font-size: .8rem; color: #3c6e4d; margin-top: 2px; }
+  .rec-unsign { border: 0; background: none; color: #7a7166; text-decoration: underline; font-size: .82rem; padding: 4px 0; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>実績記録票</div>
+
+{% if done == 'signed' %}
+<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ year }}年{{ month }}月分の実績記録票を確認しました。</div>
+{% elif done == 'unsigned' %}
+<div class="alert alert-secondary"><i class="bi bi-arrow-counterclockwise me-1"></i>{{ year }}年{{ month }}月分の確認を取り消しました。</div>
+{% endif %}
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+{% include 'family/_cal_nav.html' %}
+
+<div class="fm-card">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+    <div>
+      <span class="fw-bold">{{ child.full_name }} さん</span>
+      <span class="rec-kind ms-1">{% if preschool %}児童発達支援{% else %}放課後等デイサービス{% endif %}</span>
+    </div>
+    {% if sign %}
+    <span class="rec-status is-done"><i class="bi bi-check-circle-fill"></i>確認済み</span>
+    {% elif rows %}
+    <span class="rec-status is-wait"><i class="bi bi-clock"></i>未確認</span>
+    {% endif %}
+  </div>
+  <div class="rec-sum">
+    <span>利用 <b>{{ days_used }}</b> 日</span>
+    {% if days_planned %}<span>予定 <b>{{ days_planned }}</b> 日</span>{% endif %}
+    {% if days_absent %}<span>欠席 <b>{{ days_absent }}</b> 日</span>{% endif %}
+  </div>
+</div>
+
+{% if rows %}
+<ul class="rec-list">
+  {% for r in rows %}
+  <li class="rec-row{% if r.absent %} is-absent{% endif %}{% if r.problems %} is-problem{% endif %}">
+    <div class="rec-top">
+      <div class="rec-date{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}">{{ r.date|date:'j' }}日<small>（{{ r.weekday }}）</small></div>
+      {% if r.absent %}
+        {% if r.state %}
+        <span class="rec-state">{{ r.state }}</span>
+        {% else %}
+        <span class="rec-state is-warn">欠席（確認中）</span>
+        {% endif %}
+      {% elif r.start and r.end %}
+        <div class="rec-time">{{ r.start|time:'H:i' }} 〜 {{ r.end|time:'H:i' }}</div>
+      {% elif r.is_future %}
+        <div class="rec-time is-muted">利用予定</div>
+      {% elif r.start %}
+        <div class="rec-time is-warn">{{ r.start|time:'H:i' }} 〜（終了未入力）</div>
+      {% else %}
+        <div class="rec-time is-warn">時間未入力</div>
+      {% endif %}
+    </div>
+    {% if not r.absent %}
+    <div class="rec-chips">
+      <span class="rec-chip">送迎：{% if r.pickup and r.dropoff %}往・復{% elif r.pickup %}往のみ{% elif r.dropoff %}復のみ{% else %}なし{% endif %}</span>
+      {% if not preschool and r.form %}<span class="rec-chip">形態 {{ r.form }}</span>{% endif %}
+      {% if r.hours %}<span class="rec-chip">算定 {{ r.hours }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if r.remark %}
+    <div class="rec-remark">備考：{{ r.remark }}</div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+<section class="fm-card rec-sign" aria-label="保護者等確認欄">
+  <div class="rec-sign-title">保護者等確認欄</div>
+  {% if sign %}
+  <div class="rec-sign-done mb-3">
+    <div class="who"><i class="bi bi-check-circle-fill me-1"></i>確認済み：{{ sign.name }}</div>
+    <div class="when">{{ sign.signed_at|date:'Y年n月j日 H:i' }} に確認しました</div>
+  </div>
+  {% endif %}
+
+  {% if can_sign %}
+    {% if has_problems or has_future %}
+    <div class="rec-sign-note"><i class="bi bi-info-circle me-1"></i>{% if has_future %}まだ利用前の予定があります。{% endif %}{% if has_problems %}時間の入力や欠席の確認が途中の日があります。{% endif %}内容がそろってから確認するか、後からもう一度確認し直すこともできます。</div>
+    {% else %}
+    <div class="rec-sign-note">上の内容をご確認のうえ、お名前を確認してボタンを押してください。登録したお名前が、この月の実績記録票の保護者等確認欄に入ります。</div>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="ym" value="{{ ym }}">
+      <input type="hidden" name="action" value="sign">
+      <label for="rec-name" class="fm-lbl mt-0">確認者のお名前</label>
+      <input type="text" id="rec-name" name="name" value="{{ sign_name }}" maxlength="40" required class="fm-field mb-3" autocomplete="name">
+      <button type="submit" class="fm-btn">{% if sign %}このお名前で確認し直す{% else %}内容を確認しました{% endif %}</button>
+    </form>
+    {% if sign %}
+    <form method="post" class="text-center mt-2">
+      {% csrf_token %}
+      <input type="hidden" name="ym" value="{{ ym }}">
+      <input type="hidden" name="action" value="unsign">
+      <button type="submit" class="rec-unsign">確認を取り消す</button>
+    </form>
+    {% endif %}
+  {% else %}
+    <div class="rec-sign-note mb-0">この月の利用が始まってから確認できます。</div>
+  {% endif %}
+</section>
+{% else %}
+<div class="fm-card mt-3 text-center text-muted py-4">
+  この月の利用実績・予定はありません。
+</div>
+{% endif %}
+{% endblock %}
