@@ -33,8 +33,29 @@
   </div>
 
   <div class="js-card">
-    <h2>算定時間数（曜日ごと）</h2>
-    <div class="lead">「この日から」の日より後の実績記録票に入ります。変わるときは、新しい「この日から」で足してください（前の設定は、その前の日まで使われます）。同じ日付で保存すると上書きします。</div>
+    <h2>算定時間数：個別支援計画の別表から（自動）</h2>
+    <div class="lead">個別支援計画の別表の「提供時間」（曜日ごとの開始〜終了）を入れると、実績記録票の算定時間数に自動で入ります（1 時間 40 分 → 1.67、3 時間 → 3）。計画期間に入る日は、その計画の時間を使います。</div>
+    {% if plan_tables %}
+    <table class="js-hours">
+      <thead><tr><th class="from">計画</th>{% for _, label in weekdays %}<th>{{ label }}</th>{% endfor %}<th class="del"></th></tr></thead>
+      <tbody>
+        {% for t in plan_tables %}
+        <tr{% if t.is_current %} class="is-current"{% endif %}><td class="from">{% if t.start %}{{ t.start|date:'Y/n/j' }}〜{% if t.end %}{{ t.end|date:'n/j' }}{% endif %}{% else %}期間なし{% endif %}{% if t.is_current %}<br><small class="fw-normal text-success">いま使っている</small>{% endif %}</td>
+          {% for v in t.cells %}<td>{{ v }}</td>{% endfor %}
+          <td class="del"><a href="{% url 'schedules:jisseki_plan_hours' t.plan.pk %}{% if back %}?back={{ back }}{% endif %}" class="btn btn-sm btn-outline-primary px-1">直す</a></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% for p in other_plans %}
+    <div class="mt-2"><a href="{% url 'schedules:jisseki_plan_hours' p.pk %}{% if back %}?back={{ back }}{% endif %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-clock"></i> 「{{ p.title }}」の別表の提供時間を入れる</a></div>
+    {% endfor %}
+    {% if not plan_tables and not other_plans %}<div class="small text-muted">個別支援計画がまだありません。<a href="{% url 'support_plans:list' %}">個別支援計画</a>を作ると、別表の提供時間を入れられます。それまでは、下の欄に手で入れた数を使います。</div>{% endif %}
+  </div>
+
+  <div class="js-card">
+    <h2>算定時間数：手で入れる（別表に時間が無い曜日）</h2>
+    <div class="lead">別表の提供時間が入っている曜日は、別表が先です。ここは、別表が無いとき・別表に無い曜日のための数です。「この日から」の日より後の実績記録票に入ります。同じ日付で保存すると上書きします。</div>
     <table class="js-hours">
       <thead><tr><th class="from">この日から</th>{% for _, label in weekdays %}<th>{{ label }}</th>{% endfor %}<th class="del"></th></tr></thead>
       <tbody>
@@ -53,7 +74,7 @@
       </tbody>
     </table>
     <form method="post" id="hours-form">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="action" value="hours"></form>
-    <div class="small text-muted mt-2">空の曜日は、実績記録票の算定時間数が空になります。数は 1.5 のように入れられます。</div>
+    <div class="small text-muted mt-2">空の曜日は、実績記録票の算定時間数が空になります。数は 1.5・1.67 のように入れられます。</div>
   </div>
 
   <div class="text-center mt-3">

@@ -53,12 +53,12 @@
 
   <div class="js-card">
     <h2>子どもごとの設定</h2>
-    <div class="lead">名前を押すと、送迎なし・手帳（参加費の区分）・算定時間数（曜日ごと）を入れられます。算定時間数が無い子は、実績記録票の欄が空になります。</div>
+    <div class="lead">名前を押すと、送迎なし・手帳（参加費の区分）・算定時間数を入れられます。算定時間数は、個別支援計画の別表の提供時間から自動で入ります（「別表」の印の子）。無い子は、実績記録票の欄が空になります。</div>
     <table class="js-kids">
       <thead><tr><th style="text-align:left;">名前</th><th>送迎</th><th>手帳</th>{% for _, label in children.0.hours %}<th class="wd">{{ label }}</th>{% endfor %}</tr></thead>
       <tbody>
         {% for c in children %}
-        <tr><td class="name"><a href="{% url 'schedules:jisseki_child_settings' c.pk %}{% if back %}?back={{ back }}{% endif %}">{{ c.full_name }}</a></td>
+        <tr><td class="name"><a href="{% url 'schedules:jisseki_child_settings' c.pk %}{% if back %}?back={{ back }}{% endif %}">{{ c.full_name }}</a>{% if c.from_plan %} <span class="badge bg-light text-success fw-normal">別表</span>{% endif %}</td>
           <td>{% if c.setting.no_transport %}なし{% else %}往復{% endif %}</td><td>{% if c.setting.has_handbook %}あり{% else %}−{% endif %}</td>
           {% if c.has_hours %}{% for _, v in c.hours %}<td class="wd">{{ v }}</td>{% endfor %}{% else %}<td class="wd none" colspan="7">算定時間数が未設定</td>{% endif %}</tr>
         {% empty %}<tr><td colspan="10" class="text-muted">利用者がいません。</td></tr>{% endfor %}

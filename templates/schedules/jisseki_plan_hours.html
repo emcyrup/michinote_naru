@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}{{ child.full_name }} さんの別表の提供時間 — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}別表の提供時間{% endblock %}
+{% block nav_jisseki %}active{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}
+<style>
+  .js-card { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .js-card .lead { font-size: .85rem; color: #666; margin-bottom: 10px; }
+  .ph-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eee9e0; flex-wrap: wrap; }
+  .ph-row:first-of-type { border-top: 0; }
+  .ph-row .wd { flex: 0 0 2.2em; font-weight: 700; text-align: center; }
+  .ph-row input[type=time] { flex: 1 1 100px; min-width: 0; max-width: 150px; font-size: 1rem; padding: 6px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .ph-row .len { flex: 1 1 130px; font-size: .9rem; color: #1e6b33; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ph-row .clr { font-size: .78rem; padding: 2px 8px; border-radius: 8px; border: 1px solid #cfc8bb; background: #fff; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="mb-2" style="font-size:1.2rem;font-weight:700;">{{ child.full_name }} <small class="fw-normal text-muted">さん</small></div>
+  <div class="js-card">
+    <div class="lead"><b>{{ plan.title }}</b>{% if period_start %}（計画期間 {{ period_start|date:'Y/n/j' }}〜{{ period_end|date:'Y/n/j' }}）{% else %}（計画期間が未入力。期間のある計画が無い日に使います）{% endif %}<br>
+      個別支援計画の別表の「提供時間」を、曜日ごとに入れます。利用しない曜日は空のままにします。ここの時間数が、実績記録票の算定時間数に入ります（1 時間 40 分 → 1.67）。</div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="back" value="{{ back }}">
+      {% for c in cells %}
+      <div class="ph-row">
+        <span class="wd">{{ c.label }}</span>
+        <input type="time" name="s_{{ c.key }}" value="{{ c.start }}" step="300" aria-label="{{ c.label }}曜日の開始">
+        <span>〜</span>
+        <input type="time" name="e_{{ c.key }}" value="{{ c.end }}" step="300" aria-label="{{ c.label }}曜日の終了">
+        <span class="len" aria-live="polite"></span>
+        <button type="button" class="clr">空にする</button>
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary mt-3">保存する</button>
+    </form>
+  </div>
+  <div class="text-center mt-3">
+    <a href="{% url 'schedules:jisseki_child_settings' child.pk %}{% if back %}?back={{ back }}{% endif %}" class="small me-3"><i class="bi bi-chevron-left"></i> この子の設定へ</a>
+    <a href="{% url 'support_plans:detail' plan.pk %}" class="small">個別支援計画へ</a>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  function mins(v) { var m = /^(\d{1,2}):(\d{2})/.exec(v || ''); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; }
+  document.querySelectorAll('.ph-row').forEach(function (row) {
+    var ins = row.querySelectorAll('input[type=time]'), out = row.querySelector('.len');
+    function show() {
+      var s = mins(ins[0].value), e = mins(ins[1].value);
+      if (s === null || e === null || e <= s) { out.textContent = ''; return; }
+      var d = e - s, h = Math.round(d / 60 * 100) / 100;
+      out.textContent = Math.floor(d / 60) + '時間' + ('0' + d % 60).slice(-2) + '分 → 算定 ' + h;
+    }
+    ins.forEach(function (i) { i.addEventListener('input', show); });
+    row.querySelector('.clr').addEventListener('click', function () { ins[0].value = ''; ins[1].value = ''; show(); });
+    show();
+  });
+})();
+</script>
+{% endblock %}

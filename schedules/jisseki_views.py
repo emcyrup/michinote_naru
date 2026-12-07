@@ -35,14 +35,15 @@ class JissekiSettingsView(JissekiMixin, View):
         today = datetime.date.today()
         children = list(Beneficiary.objects.filter(facility=facility, status=Beneficiary.STATUS_ACTIVE)
                         .select_related('jisseki_setting').order_by('last_name_kana', 'first_name_kana', 'pk'))
-        latest = {}
-        for row in CalcHours.objects.filter(beneficiary__in=children, valid_from__lte=today).order_by('beneficiary_id', '-valid_from'):
-            latest.setdefault(row.beneficiary_id, row)
+        monday = today - datetime.timedelta(days=today.weekday())
         for c in children:
             c.setting = rules.child_setting(c)
-            row = latest.get(c.pk)
-            c.hours = [(label, rules.fmt_hours(getattr(row, key)) if row else '') for key, label in CalcHours.WEEKDAYS]
-            c.has_hours = row is not None
+            table, plans = rules.hours_table(c, today), rules.plan_tables(c)
+            # 今週の曜日ごとの算定時間数（別表が先、無ければ手で入れた設定）
+            c.hours = [(label, rules.calc_hours(table, monday + datetime.timedelta(days=i), plans))
+                       for i, (_key, label) in enumerate(CalcHours.WEEKDAYS)]
+            c.has_hours = any(v for _, v in c.hours)
+            c.from_plan = bool(rules.plan_for_day(plans, today))
         return render(request, 'schedules/jisseki_settings.html', {
             'holidays': SchoolHoliday.objects.filter(facility=facility, end__gte=today - datetime.timedelta(days=365)),
             'remark_text': facility.jisseki_remark_options, 'remark_default': '\n'.join(rules.DEFAULT_REMARKS),
@@ -84,7 +85,7 @@ def parse_hours(value):
         n = Decimal(text)
     except InvalidOperation:
         raise ValueError(text)
-    if n < 0 or n >= 24 or n != n.quantize(Decimal('0.1')):
+    if n < 0 or n >= 24 or n != n.quantize(Decimal('0.01')):
         raise ValueError(text)
     return n
 
@@ -104,8 +105,19 @@ class JissekiChildSettingsView(JissekiMixin, View):
         for r in rows:
             r.cells = [rules.fmt_hours(getattr(r, k)) for k, _ in CalcHours.WEEKDAYS]
             r.is_current = r is current
+        # 個別支援計画の別表の提供時間（算定時間数は、ここから自動。無い曜日だけ下の手入力を使う）
+        from support_plans.models import SupportPlan
+        tables = rules.plan_tables(child)
+        using = rules.plan_for_day(tables, today)
+        for t in tables:
+            t['cells'] = [rules.fmt_hours(round(t['minutes'][i] / 60, 2)) if i in t['minutes'] else '' for i in range(7)]
+            t['is_current'] = t is using
+        with_table = {t['plan'].pk for t in tables}
+        other_plans = [p for p in SupportPlan.objects.filter(beneficiary=child).exclude(status=SupportPlan.STATUS_CLOSED)
+                       .order_by('-created_at') if p.pk not in with_table]
         return render(request, 'schedules/jisseki_child_settings.html', {
             'child': child, 'setting': rules.child_setting(child), 'rows': rows, 'weekdays': CalcHours.WEEKDAYS,
+            'plan_tables': tables, 'other_plans': other_plans,
             'new_cells': [(k, label, rules.fmt_hours(getattr(base, k)) if base else '') for k, label in CalcHours.WEEKDAYS],
             'new_from': today.replace(day=1).isoformat() if not rows else '', 'preschool': rules.is_preschool(child, today),
             'back': _back(request),
@@ -132,7 +144,7 @@ class JissekiChildSettingsView(JissekiMixin, View):
                 try:
                     values[key] = parse_hours(request.POST.get(key))
                 except ValueError:
-                    messages.error(request, f'{label}曜日の算定時間数が読めません（0.5 きざみなどの数で入れてください）。')
+                    messages.error(request, f'{label}曜日の算定時間数が読めません（1.5・1.67 のような数で入れてください）。')
                     return redirect(url)
             CalcHours.objects.update_or_create(beneficiary=child, valid_from=start, defaults=values)
             messages.success(request, f'{start:%Y年%-m月%-d日}からの算定時間数を保存しました。')
@@ -141,3 +153,54 @@ class JissekiChildSettingsView(JissekiMixin, View):
             if CalcHours.objects.filter(beneficiary=child, pk=int(pk) if pk.isdigit() else 0).delete()[0]:
                 messages.success(request, '算定時間数の設定を消しました。')
         return redirect(url)
+
+
+class JissekiPlanHoursView(JissekiMixin, View):
+    """
+    個別支援計画の別表の提供時間（曜日ごとの開始〜終了）。実績記録票の算定時間数は、ここから自動で出る（1 時間 40 分 → 1.67）。
+    計画の form_extra['weekly'] に、オウル様式の別表と同じ形（'16時20分'・'1時間40分'）で持つ
+    """
+
+    def plan(self, request, pk):
+        from support_plans.models import SupportPlan
+        return get_object_or_404(SupportPlan.objects.select_related('beneficiary'), pk=pk, facility=request.user.facility)
+
+    def get(self, request, plan_pk):
+        plan = self.plan(request, plan_pk)
+        weekly = (plan.form_extra or {}).get('weekly') or {}
+        cells = []
+        for key, label in CalcHours.WEEKDAYS:
+            row = weekly.get(key) or {}
+            s, e = rules.parse_clock(row.get('start')), rules.parse_clock(row.get('end'))
+            cells.append({'key': key, 'label': label, 'start': f'{s // 60:02d}:{s % 60:02d}' if s is not None else '',
+                          'end': f'{e // 60:02d}:{e % 60:02d}' if e is not None else ''})
+        draft = getattr(plan, 'draft', None)
+        return render(request, 'schedules/jisseki_plan_hours.html', {
+            'plan': plan, 'child': plan.beneficiary, 'cells': cells, 'back': _back(request),
+            'period_start': draft.period_start if draft else None, 'period_end': draft.period_end if draft else None,
+        })
+
+    def post(self, request, plan_pk):
+        from .jisseki import parse_hm
+        plan = self.plan(request, plan_pk)
+        back = _back(request)
+        url = reverse('schedules:jisseki_plan_hours', args=[plan.pk]) + (f'?back={back}' if back else '')
+        x = dict(plan.form_extra or {})
+        weekly = dict(x.get('weekly') or {})
+        for key, label in CalcHours.WEEKDAYS:
+            raw_s, raw_e = request.POST.get(f's_{key}', ''), request.POST.get(f'e_{key}', '')
+            start, end = parse_hm(raw_s), parse_hm(raw_e)
+            if not raw_s.strip() and not raw_e.strip():
+                weekly.pop(key, None)
+                continue
+            if not start or not end or end <= start:
+                messages.error(request, f'{label}曜日：開始と終了の時間を入れてください（終了は、開始より後）。')
+                return redirect(url)
+            s, e = start.hour * 60 + start.minute, end.hour * 60 + end.minute
+            weekly[key] = {'start': rules.fmt_clock(s), 'end': rules.fmt_clock(e),
+                           'hours': f'{(e - s) // 60}時間{(e - s) % 60:02d}分'}
+        x['weekly'] = weekly
+        plan.form_extra = x
+        plan.save(update_fields=['form_extra', 'updated_at'])
+        messages.success(request, '別表の提供時間を保存しました。実績記録票の算定時間数に入ります。')
+        return redirect(reverse('schedules:jisseki_child_settings', args=[plan.beneficiary_id]) + (f'?back={back}' if back else ''))

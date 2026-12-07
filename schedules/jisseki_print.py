@@ -2,7 +2,8 @@
 実績記録票の印刷（成の様式。2026-12）。
 未就学の子は児童発達支援提供実績記録票（様式３）、ほかは放課後等デイサービス提供実績記録票（様式５）。
 1 枚に 24 日。行の中身は schedules/jisseki_rules.py（画面と同じ決まり）。
-- 家族支援・延長支援・集中的支援・専門的支援・子育てサポート：請求の画面でその日に付けた加算（延長は区分 1〜3）
+- 家族支援・集中的支援・専門的支援・子育てサポート：請求の画面でその日に付けた加算
+- 延長支援加算：入れた時間から自動（jisseki_rules.extend。区分 1〜3）
 - 保護者等確認欄：保護者がその月を確認していれば、その名前（保護者アプリから）
 """
 import calendar
@@ -71,6 +72,7 @@ def sheet(facility, child, year, month):
             'start': r['start'], 'end': r['end'], 'hours': r['hours'],
             'pickup': '1' if r['pickup'] else '', 'dropoff': '1' if r['dropoff'] else '',
             **{key: (addons.get(key, '') if attended or key == 'family' else '') for key, _ in ADDON_COLUMNS},
+            'extend': r['extend'],                  # 延長支援加算は、入れた時間から（その日だけ変えていればそのとおり）
             'sign': sign.name if sign else '', 'remark': r['remark'],
         })
     totals = {k: sum(1 for r in rows if r[k]) for k in ('pickup', 'dropoff', *[k for k, _ in ADDON_COLUMNS])}

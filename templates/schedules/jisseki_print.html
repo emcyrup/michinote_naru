@@ -40,7 +40,7 @@
 </head>
 <body>
 <div class="toolbar">
-  <div class="note">未就学の子は児童発達支援（様式３）、ほかは放課後等デイサービス（様式５）で出します。延長支援加算などの加算は、請求の画面でその日に付けたものです。</div>
+  <div class="note">未就学の子は児童発達支援（様式３）、ほかは放課後等デイサービス（様式５）で出します。延長支援加算は入れた時間から自動、算定時間数は個別支援計画の別表の提供時間から入ります。家族支援加算などは、請求の画面でその日に付けたものです。</div>
   <a class="outline" href="{% if one %}{% url 'schedules:jisseki_month' one.pk year month %}{% if back %}?back={{ back }}{% endif %}{% else %}{% url 'schedules:jisseki' %}{% if back %}?date={{ back }}{% endif %}{% endif %}">もどる</a>
   <button type="button" id="print-btn">印刷する</button>
 </div>

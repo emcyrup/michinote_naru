@@ -60,7 +60,7 @@
       {% if days_absent_unset and features.family_page %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 欠席時対応加算が未選択 <b>{{ days_absent_unset }}</b> 日</span>{% endif %}
       {% if days_missing %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 時間が未入力 <b>{{ days_missing }}</b> 日</span>{% endif %}
       <span>保護者の確認 {% if sign %}<b>{{ sign.name }}</b>（{{ sign.signed_at|date:'n/j' }}）{% else %}<b>まだ</b>{% endif %}</span>
-      {% if no_hours %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 算定時間数が未設定（<a href="{% url 'schedules:jisseki_child_settings' child.pk %}{% if back %}?back={{ back }}{% endif %}">設定する</a>）</span>{% endif %}
+      {% if no_hours %}<span class="is-warn"><i class="bi bi-exclamation-triangle-fill"></i> 算定時間数が未設定（個別支援計画の別表の提供時間から入ります。<a href="{% url 'schedules:jisseki_child_settings' child.pk %}{% if back %}?back={{ back }}{% endif %}">設定する</a>）</span>{% endif %}
     </div>
   </div>
 
@@ -73,7 +73,7 @@
       <tbody>
         {% for r in rows %}
         <tr class="{% if r.absent %}is-absent{% if not r.addon and features.family_page %} is-unset{% endif %}{% elif r.missing %}is-missing{% endif %}{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}{% if r.visit.date|date:'Y-m-d' == back %} is-today{% endif %}">
-          <td class="jm-day">{{ r.visit.date|date:'j' }}日 <small>（{{ r.weekday }}）</small>{% if r.form_changed or r.ride_changed or r.remark %}<div class="jm-mob">{% if r.form_changed and not preschool %}形態{{ r.form }} {% endif %}{% if r.ride_changed %}送迎{% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %} {% endif %}{{ r.remark }}</div>{% endif %}</td>
+          <td class="jm-day">{{ r.visit.date|date:'j' }}日 <small>（{{ r.weekday }}）</small>{% if r.form_changed or r.ride_changed or r.remark or r.extend %}<div class="jm-mob">{% if r.extend %}延長{{ r.extend }} {% endif %}{% if r.form_changed and not preschool %}形態{{ r.form }} {% endif %}{% if r.ride_changed %}送迎{% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %} {% endif %}{{ r.remark }}</div>{% endif %}</td>
           {% if r.absent %}
           <td colspan="3" class="jm-absent">{% if r.addon == 'yes' %}<b>【欠席】</b>{% elif r.addon == 'no' %}<b>【−】</b>{% else %}欠席{% if features.family_page %} <a href="{% url 'family:staff_absence' child.pk %}?date={{ r.visit.date|date:'Y-m-d' }}" class="jm-unset">欠席時対応加算を選ぶ</a>{% endif %}{% endif %}</td>
           {% else %}
@@ -81,7 +81,7 @@
           <td><input type="time" name="e_{{ r.visit.pk }}" value="{{ r.end|time:'H:i' }}" step="300" aria-label="{{ r.visit.date|date:'j' }}日の終わり"></td>
           <td class="jm-len">{{ r.length }}</td>
           {% endif %}
-          <td class="jm-extra jm-ride-col">{% if not r.absent %}{% if not preschool %}<span{% if r.form_changed %} class="chg"{% endif %}>形態{{ r.form }}</span>　{% endif %}<span{% if r.ride_changed %} class="chg"{% endif %}>送迎 {% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %}</span>{% if r.hours %}　算定{{ r.hours }}{% endif %}{% endif %}{% if r.remark %}<br>{{ r.remark }}{% endif %}</td>
+          <td class="jm-extra jm-ride-col">{% if not r.absent %}{% if not preschool %}<span{% if r.form_changed %} class="chg"{% endif %}>形態{{ r.form }}</span>　{% endif %}<span{% if r.ride_changed %} class="chg"{% endif %}>送迎 {% if r.pickup %}往{% endif %}{% if r.dropoff %}復{% endif %}{% if not r.pickup and not r.dropoff %}なし{% endif %}</span>{% if r.hours %}　算定{{ r.hours }}{% endif %}{% if r.extend %}　<span{% if r.extend_changed %} class="chg"{% endif %}>延長{{ r.extend }}</span>{% endif %}{% endif %}{% if r.remark %}<br>{{ r.remark }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
