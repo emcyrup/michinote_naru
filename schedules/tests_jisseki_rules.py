@@ -216,3 +216,101 @@ class ScreenTests(TestCase):
         conflicts = merge.plan(self.b, other)['conflicts']
         self.assertTrue(any('算定時間数' in c for c in conflicts))
         self.assertTrue(any('保護者の確認' in c for c in conflicts))
+
+
+class PlanHoursAndExtendTests(TestCase):
+    """算定時間数は個別支援計画の別表の提供時間から・延長支援加算は時間から自動（2026-12-07 成の要望）"""
+
+    def setUp(self):
+        from support_plans.models import PlanDraft, SupportPlan
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, use_family_page=True)
+        self.staff = StaffAccount.objects.create_user('jx_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        self.b = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='一郎', last_name_kana='かくう',
+                                            first_name_kana='いちろう', date_of_birth=D(2016, 4, 1))
+        self.small = Beneficiary.objects.create(facility=self.f, last_name='架空', first_name='花', last_name_kana='かくう',
+                                                first_name_kana='はな', date_of_birth=D(2021, 6, 1))
+        self.plan = SupportPlan.objects.create(facility=self.f, beneficiary=self.b, title='計画 1')
+        PlanDraft.objects.create(plan=self.plan, period_start=D(2026, 4, 1), period_end=D(2026, 9, 30))
+
+    def test_clock_and_hours(self):
+        self.assertEqual([rules.parse_clock(t) for t in ('16時20分', '16:20', '１８時', 'あ', '25:00')], [980, 980, 1080, None, None])
+        self.assertEqual([rules.fmt_hours(round(m / 60, 2)) for m in (100, 180, 80, 90, 300)], ['1.67', '3', '1.33', '1.5', '5'])
+
+    def test_plan_table_feeds_calc_hours(self):
+        url = reverse('schedules:jisseki_plan_hours', args=[self.plan.pk])
+        self.assertContains(self.client.get(url), '別表の「提供時間」')
+        res = self.client.post(url, {'s_mon': '16:20', 'e_mon': '18:00', 's_wed': '15:00', 'e_wed': '18:00', 's_sat': '11:00', 'e_sat': '16:00'})
+        self.assertEqual(res.status_code, 302)
+        self.plan.refresh_from_db()
+        self.assertEqual(self.plan.form_extra['weekly']['mon'], {'start': '16時20分', 'end': '18時00分', 'hours': '1時間40分'})
+        CalcHours.objects.create(beneficiary=self.b, valid_from=D(2026, 4, 1), mon=Decimal('9'), tue=Decimal('2.5'))
+        for d in (3, 4, 5, 8):                                                   # 月・火・水・土
+            ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=D(2026, 8, d))
+        rows = {r['date'].day: r for r in rules.month_rows(self.f, self.b, D(2026, 8, 1), D(2026, 8, 31))}
+        # 別表のある曜日は別表、無い曜日（火）は手で入れた数
+        self.assertEqual([rows[d]['hours'] for d in (3, 4, 5, 8)], ['1.67', '2.5', '3', '5'])
+        html = self.client.get(reverse('schedules:jisseki_child_settings', args=[self.b.pk])).content.decode()
+        self.assertIn('いま使っている', html) if D(2026, 4, 1) <= datetime.date.today() else None
+        self.assertIn('1.67', html)
+        # 空にすると消える・開始だけはエラー
+        res = self.client.post(url, {'s_mon': '16:20', 'e_mon': ''}, follow=True)
+        self.assertContains(res, '月曜日：開始と終了の時間を入れてください')
+        self.client.post(url, {})
+        self.plan.refresh_from_db()
+        self.assertEqual(self.plan.form_extra['weekly'], {})
+        other = Facility.objects.create(name='よそ', home_icons=True)
+        c = self.client_class()
+        c.force_login(StaffAccount.objects.create_user('jx_other', password='pw12345678', facility=other))
+        self.assertEqual(c.get(url).status_code, 404)
+
+    def test_plan_by_period(self):
+        from support_plans.models import PlanDraft, SupportPlan
+        self.plan.form_extra = {'weekly': {'mon': {'start': '16時00分', 'end': '18時00分'}}}
+        self.plan.save()
+        p2 = SupportPlan.objects.create(facility=self.f, beneficiary=self.b, title='計画 2',
+                                        form_extra={'weekly': {'mon': {'start': '15:00', 'end': '18:00'}}})
+        PlanDraft.objects.create(plan=p2, period_start=D(2026, 10, 1), period_end=D(2027, 3, 31))
+        plans = rules.plan_tables(self.b)
+        self.assertEqual([rules.calc_hours([], d, plans) for d in (D(2026, 9, 28), D(2026, 10, 5), D(2027, 4, 5), D(2026, 3, 30))],
+                         ['2', '3', '3', ''])                                    # 期間のあとは、いちばん新しい計画
+
+    def test_auto_extend(self):
+        ae = rules.auto_extend
+        # 放デイ・登校日（3 時間）：＋1 時間で 2・＋2 時間で 3
+        self.assertEqual([ae(m, '1', False) for m in (180, 239, 240, 299, 300)], ['', '', '2', '2', '3'])
+        # 放デイ・土曜と学校休業日（5 時間）
+        self.assertEqual([ae(m, '2', False) for m in (300, 359, 360, 419, 420)], ['', '', '2', '2', '3'])
+        # 未就学は、提供形態に関わらず 5 時間（12:00〜18:00 → 2・11:00〜18:00 → 3）
+        self.assertEqual([ae(m, '1', True) for m in (240, 360, 420)], ['', '2', '3'])
+        self.assertEqual(ae(None, '1', False), '')
+
+    def test_extend_on_day_list_print_and_billing(self):
+        from billing.views import _suggest_addons
+        from facilities.models import AddonMaster
+        day = D(2026, 8, 3)                                                       # 月曜（登校日）
+        v = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=day, status='attended',
+                                          actual_start=T(14, 0), actual_end=T(18, 0))
+        r = rules.month_rows(self.f, self.b, day, day)[0]
+        self.assertEqual((r['extend'], r['extend_changed']), ('2', False))
+        html = self.client.get(reverse('schedules:jisseki') + '?date=2026-08-03').content.decode()
+        self.assertIn('延長 2', html)
+        self.assertIn('自動（いまは 2）', html)
+        sheet = jisseki_print.sheet(self.f, self.b, 2026, 8)
+        self.assertEqual((sheet['pages'][0]['rows'][0]['extend'], sheet['totals']['extend']), ('2', 1))
+        addons = [AddonMaster.objects.filter(name=n).first() or AddonMaster.objects.create(name=n, addon_type='individual', code=c, unit_count=1)
+                  for n, c in ((rules.EXTEND_ADDON_NAMES['2'], '636302'), (rules.EXTEND_ADDON_NAMES['1'], '636301'), ('送迎加算（往）', '636240'))]
+        got = _suggest_addons(v, self.f, day, self.b, addons)
+        self.assertIn(addons[0].pk, got)
+        self.assertIn(addons[2].pk, got)                                          # 送迎は往復が既定
+        # その日だけ 1 に・なしに
+        self.client.post(reverse('schedules:jisseki'), {'date': '2026-08-03', 'action': 'edit', 'edit_visit': v.pk,
+                                                        'start': '14:00', 'end': '18:00', 'pickup': '1', 'dropoff': '1', 'extend': '1'})
+        v.refresh_from_db()
+        self.assertEqual(v.extend_manual, '1')
+        self.assertEqual(rules.month_rows(self.f, self.b, day, day)[0]['extend'], '1')
+        self.assertIn(addons[1].pk, _suggest_addons(v, self.f, day, self.b, addons))
+        v.extend_manual = '0'
+        v.save()
+        self.assertEqual(rules.month_rows(self.f, self.b, day, day)[0]['extend'], '')
+        self.assertIn('延長 なし', self.client.get(reverse('schedules:jisseki') + '?date=2026-08-03').content.decode())

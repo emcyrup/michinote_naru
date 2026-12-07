@@ -6,7 +6,10 @@
 - サービス提供の状況：欠席の日は、欠席時の対応の記録の「欠席時対応加算」で 該当＝「欠席」・該当しない＝「−」
 - 提供形態（様式５だけ）：その日に決めた値。無ければ、土日祝・学校の長期休み（SchoolHoliday）は 2、ほかは 1
 - 終わりの時間の目安：提供形態 1 の日は 18:00、2 の日は 16:00
-- 算定時間数：子ども・曜日ごとの設定（CalcHours。いちばん新しい「この日から」のもの）
+- 算定時間数：個別支援計画の別表の提供時間（曜日ごとの開始〜終了。1 時間 40 分 → 1.67）。別表に時間の無い曜日は、
+  手で入れた設定（CalcHours。いちばん新しい「この日から」のもの）
+- 延長支援加算：入れた時間から自動。基本の時間（未就学は 5 時間。放デイは提供形態 1 が 3 時間・2 が 5 時間）を
+  1 時間以上超えたら 2、2 時間以上で 3。1 と「なし」は、その日の「記録変更」で選ぶ
 - 送迎：往 1・復 1。子どもの設定が「送迎なし」なら空。その日だけ変えたら（ride_manual）そのとおり
 - 備考：欠席の日は欠席理由、来た日は参加費（予定の参加費・子どもの区分）、それとその日に書いた備考
 - 入れ忘れ：時間が無い（その日まで）・欠席なのに欠席時対応加算を選んでいない
@@ -75,7 +78,11 @@ def hours_table(child, last):
     return list(CalcHours.objects.filter(beneficiary=child, valid_from__lte=last).order_by('-valid_from'))
 
 
-def calc_hours(table, day):
+def calc_hours(table, day, plans=None):
+    """その日の算定時間数（文字）。別表の提供時間（plans＝plan_tables の結果）が先、無ければ手で入れた設定"""
+    minutes = plan_minutes(plans or [], day)
+    if minutes:
+        return fmt_hours(round(minutes / 60, 2))
     for row in table:
         if row.valid_from <= day:
             value = row.for_day(day)
@@ -84,10 +91,111 @@ def calc_hours(table, day):
 
 
 def fmt_hours(value):
+    """2 → '2'・1.5 → '1.5'・1.67 → '1.67'"""
     if value is None:
         return ''
-    s = f'{value:.1f}'
-    return s[:-2] if s.endswith('.0') else s
+    s = f'{value:.2f}'.rstrip('0').rstrip('.')
+    return s or '0'
+
+
+# ---------------------------------------------------------------- 別表の提供時間（個別支援計画）
+WEEK_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+
+def parse_clock(text):
+    """'16時20分'・'16:20'・'16時'・'１６：２０' を、0 時からの分に。読めなければ None"""
+    import re
+    import unicodedata
+    t = unicodedata.normalize('NFKC', str(text or '')).strip()
+    m = re.fullmatch(r'(\d{1,2})\s*(?:時|:)\s*(\d{1,2})?\s*分?', t)
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    return h * 60 + mi if h < 24 and mi < 60 else None
+
+
+def fmt_clock(minutes):
+    return f'{minutes // 60}時{minutes % 60:02d}分'
+
+
+def weekly_minutes(weekly):
+    """別表の提供時間（{'mon': {'start': '16時20分', 'end': '18時00分'}, …}）→ {曜日の番号: 分}（読めた曜日だけ）"""
+    out = {}
+    for i, key in enumerate(WEEK_KEYS):
+        row = (weekly or {}).get(key) or {}
+        s, e = parse_clock(row.get('start')), parse_clock(row.get('end'))
+        if s is not None and e is not None and e > s:
+            out[i] = e - s
+    return out
+
+
+def plan_tables(child):
+    """
+    その子の個別支援計画のうち、別表の提供時間が入っているもの：[{plan, start, end, minutes{曜日の番号: 分}}]
+    （計画期間のはじめが新しい順。期間の無いものは後ろ）
+    """
+    from support_plans.models import SupportPlan
+    out = []
+    for plan in SupportPlan.objects.filter(beneficiary=child).select_related('draft').order_by('-created_at'):
+        minutes = weekly_minutes((plan.form_extra or {}).get('weekly'))
+        if not minutes:
+            continue
+        draft = getattr(plan, 'draft', None)
+        out.append({'plan': plan, 'start': draft.period_start if draft else None, 'end': draft.period_end if draft else None,
+                    'minutes': minutes})
+    out.sort(key=lambda t: (t['start'] is None, -(t['start'].toordinal() if t['start'] else 0)))
+    return out
+
+
+def plan_for_day(plans, day):
+    """その日に使う計画：計画期間に入るもの → 無ければ、はじめがその日以前でいちばん新しいもの → 無ければ、期間の無いもの"""
+    for t in plans:
+        if t['start'] and t['start'] <= day and (t['end'] is None or day <= t['end']):
+            return t
+    for t in plans:
+        if t['start'] and t['start'] <= day:
+            return t
+    for t in plans:
+        if t['start'] is None:
+            return t
+    return None
+
+
+def plan_minutes(plans, day):
+    t = plan_for_day(plans, day)
+    return t['minutes'].get(day.weekday()) if t else None
+
+
+# ---------------------------------------------------------------- 延長支援加算
+EXTEND_BASE_SHORT = 180          # 放デイの登校日（提供形態 1）：3 時間
+EXTEND_BASE_LONG = 300           # 未就学・放デイの土曜と学校休業日（提供形態 2）：5 時間
+EXTEND_ADDON_NAMES = {'1': '延長支援加算（30分以上1時間未満）', '2': '延長支援加算（1時間以上2時間未満）', '3': '延長支援加算（2時間以上）'}
+
+
+def auto_extend(minutes, form, preschool):
+    """時間から決まる延長支援加算：基本の時間を 1 時間以上超えたら '2'、2 時間以上で '3'。ほかは ''（'1' は自動では付けない）"""
+    if not minutes:
+        return ''
+    over = minutes - (EXTEND_BASE_LONG if preschool or form == '2' else EXTEND_BASE_SHORT)
+    return '3' if over >= 120 else '2' if over >= 60 else ''
+
+
+def extend(visit, minutes, form, preschool):
+    """その日の延長支援加算（''・'1'・'2'・'3'）。その日だけ変えていれば（extend_manual）そのとおり"""
+    if visit.status == ScheduledVisit.STATUS_ABSENT:
+        return ''
+    if visit.extend_manual:
+        return '' if visit.extend_manual == '0' else visit.extend_manual
+    return auto_extend(minutes, form, preschool)
+
+
+def extend_of_visit(facility, visit):
+    """来所予定 1 件の延長支援加算（請求の画面の候補に使う）。時間は実績、無ければ日誌の入室・退室"""
+    from . import jisseki
+    journal = jisseki._records(facility, [visit.beneficiary_id], [visit.date]).get((visit.beneficiary_id, visit.date))
+    base = jisseki._row(visit, journal)
+    holidays = holidays_between(facility, visit.date, visit.date)
+    return extend(visit, base['minutes'], provide_form(visit, holidays), is_preschool(visit.beneficiary, visit.date))
 
 
 # ---------------------------------------------------------------- 送迎
@@ -169,6 +277,8 @@ def month_rows(facility, child, first, last, today=None):
     off = personal_off_days(facility, child, first, last)
     holidays = holidays_between(facility, first, last)
     table = hours_table(child, last)
+    plans = plan_tables(child)
+    preschool = is_preschool(child, first)
     setting = child_setting(child)
     fees = fees_between(facility, child, first, last)
     journals = jisseki._records(facility, [child.pk], [v.date for v in visits])
@@ -202,7 +312,9 @@ def month_rows(facility, child, first, last, today=None):
             'form': '' if absent else form, 'auto_form': auto_form(v.date, holidays), 'form_changed': bool(v.provide_form),
             'start': None if absent else base['start'], 'end': None if absent else base['end'],
             'from_journal': base['from_journal'], 'minutes': base['minutes'], 'length': base['length'],
-            'hours': '' if absent else calc_hours(table, v.date),
+            'hours': '' if absent else calc_hours(table, v.date, plans),
+            'extend': extend(v, base['minutes'], form, preschool),
+            'auto_extend': '' if absent else auto_extend(base['minutes'], form, preschool), 'extend_changed': bool(v.extend_manual),
             'pickup': pickup, 'dropoff': dropoff, 'ride_changed': v.ride_manual,
             'remark': '／'.join(remarks), 'own_remark': v.remark, 'problems': problems,
             'default_end': default_end(form),
@@ -231,20 +343,27 @@ def unsign_month(child, year, month):
 
 
 # ---------------------------------------------------------------- 日ごとの一覧（記録変更）
-def day_details(facility, day, visits):
-    """{来所予定の番号: {form, auto_form, form_changed, preschool, pickup, dropoff, ride_changed, hours, remark, own_remark, fee}}"""
+def day_details(facility, day, visits, minutes=None):
+    """
+    {来所予定の番号: {form, auto_form, form_changed, preschool, pickup, dropoff, ride_changed, hours, own_remark, fee,
+    extend, auto_extend, extend_manual}}。minutes＝{来所予定の番号: 入れた時間の分}（延長支援加算に使う）
+    """
     holidays = holidays_between(facility, day, day)
+    minutes = minutes or {}
     out = {}
     for v in visits:
         child = v.beneficiary
         setting = child_setting(child)
         pickup, dropoff = ride(v, setting)
         fee = fees_between(facility, child, day, day).get(day)
+        form, preschool = provide_form(v, holidays), is_preschool(child, day)
         out[v.pk] = {
-            'form': provide_form(v, holidays), 'auto_form': auto_form(day, holidays), 'form_changed': bool(v.provide_form),
-            'preschool': is_preschool(child, day), 'pickup': pickup, 'dropoff': dropoff, 'ride_changed': v.ride_manual,
-            'no_transport': setting.no_transport, 'hours': calc_hours(hours_table(child, day), day),
+            'form': form, 'auto_form': auto_form(day, holidays), 'form_changed': bool(v.provide_form),
+            'preschool': preschool, 'pickup': pickup, 'dropoff': dropoff, 'ride_changed': v.ride_manual,
+            'no_transport': setting.no_transport, 'hours': calc_hours(hours_table(child, day), day, plan_tables(child)),
             'own_remark': v.remark, 'fee': fee,
+            'extend': extend(v, minutes.get(v.pk), form, preschool), 'auto_extend': auto_extend(minutes.get(v.pk), form, preschool),
+            'extend_manual': v.extend_manual,
         }
     return out
 
@@ -252,7 +371,7 @@ def day_details(facility, day, visits):
 def save_details(facility, visit, data):
     """
     記録変更の欄（提供形態・送迎・備考）を保存する。自動の値と同じなら「変えていない」にもどす。変わったら True。
-    data：request.POST（form＝''／'1'／'2'・pickup・dropoff＝'1' か無し・remark）
+    data：request.POST（form＝''／'1'／'2'・pickup・dropoff＝'1' か無し・remark・extend＝''（自動）／'0'（なし）／'1'〜'3'）
     """
     holidays = holidays_between(facility, visit.date, visit.date)
     form = data.get('form', '')
@@ -262,15 +381,17 @@ def save_details(facility, visit, data):
     pickup, dropoff = bool(data.get('pickup')), bool(data.get('dropoff'))
     manual = (pickup, dropoff) != default_ride(child_setting(visit.beneficiary))
     remark = (data.get('remark') or '').strip()[:ScheduledVisit._meta.get_field('remark').max_length]
+    ext = data.get('extend', '')
+    ext = ext if ext in ('0', '1', '2', '3') else ''
     before = (visit.provide_form, visit.ride_manual, visit.has_pickup if visit.ride_manual else None,
-              visit.has_dropoff if visit.ride_manual else None, visit.remark)
-    after = (form, manual, pickup if manual else None, dropoff if manual else None, remark)
+              visit.has_dropoff if visit.ride_manual else None, visit.remark, visit.extend_manual)
+    after = (form, manual, pickup if manual else None, dropoff if manual else None, remark, ext)
     if before == after:
         return False
-    visit.provide_form, visit.ride_manual, visit.remark = form, manual, remark
+    visit.provide_form, visit.ride_manual, visit.remark, visit.extend_manual = form, manual, remark, ext
     if manual:
         visit.has_pickup, visit.has_dropoff = pickup, dropoff
-    visit.save(update_fields=['provide_form', 'ride_manual', 'has_pickup', 'has_dropoff', 'remark', 'updated_at'])
+    visit.save(update_fields=['provide_form', 'ride_manual', 'has_pickup', 'has_dropoff', 'remark', 'extend_manual', 'updated_at'])
     return True
 
 

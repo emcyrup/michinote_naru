@@ -33,6 +33,7 @@
   .jz-detail .f { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
   .jz-detail .f > .t { flex: 0 0 88px; font-size: .85rem; font-weight: 700; color: #555; }
   .jz-detail input[type=time] { font-size: 1rem; padding: 4px 6px; border: 1px solid #cfc8bb; border-radius: 8px; }
+  .jz-detail select { font-size: 1rem; padding: 4px 8px; border: 1px solid #cfc8bb; border-radius: 8px; background: #fff; }
   .jz-detail input[type=text] { flex: 1 1 200px; min-width: 0; font-size: 1rem; padding: 4px 8px; border: 1px solid #cfc8bb; border-radius: 8px; }
   .jz-detail label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; }
   .jz-detail input[type=radio], .jz-detail input[type=checkbox] { width: 20px; height: 20px; }
@@ -102,10 +103,11 @@
           </a>
           <button type="button" class="jz-edit-btn" aria-expanded="false" aria-controls="jz-d{{ r.visit.pk }}">記録変更</button>
         </div>
-        {% if r.x.form_changed or r.x.ride_changed or r.x.no_transport or r.x.own_remark or r.x.fee %}
+        {% if r.x.form_changed or r.x.ride_changed or r.x.no_transport or r.x.own_remark or r.x.fee or r.x.extend or r.x.extend_manual %}
         <div class="jz-badges">
           {% if r.x.form_changed and not r.x.preschool %}<span class="jz-badge is-changed">提供形態 {{ r.x.form }}</span>{% endif %}
           {% if r.x.ride_changed or r.x.no_transport %}<span class="jz-badge{% if r.x.ride_changed %} is-changed{% endif %}">送迎 {% if r.x.pickup %}往{% endif %}{% if r.x.dropoff %}復{% endif %}{% if not r.x.pickup and not r.x.dropoff %}なし{% endif %}</span>{% endif %}
+          {% if r.x.extend %}<span class="jz-badge{% if r.x.extend_manual %} is-changed{% endif %}">延長 {{ r.x.extend }}</span>{% elif r.x.extend_manual %}<span class="jz-badge is-changed">延長 なし</span>{% endif %}
           {% if r.x.fee %}<span class="jz-badge">参加費{{ r.x.fee }}円</span>{% endif %}
           {% if r.x.own_remark %}<span class="jz-badge is-changed">{{ r.x.own_remark }}</span>{% endif %}
         </div>
@@ -127,6 +129,16 @@
             <label><input type="checkbox" name="pickup" value="1" form="jz-e{{ r.visit.pk }}"{% if r.x.pickup %} checked{% endif %}> 往</label>
             <label><input type="checkbox" name="dropoff" value="1" form="jz-e{{ r.visit.pk }}"{% if r.x.dropoff %} checked{% endif %}> 復</label>
             {% if r.x.no_transport %}<span class="hint">この子は「送迎なし」の設定です</span>{% endif %}
+          </div>
+          <div class="f"><span class="t">延長支援加算</span>
+            <select name="extend" form="jz-e{{ r.visit.pk }}" aria-label="{{ r.beneficiary.full_name }} さんの延長支援加算">
+              <option value=""{% if not r.x.extend_manual %} selected{% endif %}>自動（{% if r.x.auto_extend %}いまは {{ r.x.auto_extend }}{% else %}いまは なし{% endif %}）</option>
+              <option value="0"{% if r.x.extend_manual == '0' %} selected{% endif %}>なし</option>
+              <option value="1"{% if r.x.extend_manual == '1' %} selected{% endif %}>1</option>
+              <option value="2"{% if r.x.extend_manual == '2' %} selected{% endif %}>2</option>
+              <option value="3"{% if r.x.extend_manual == '3' %} selected{% endif %}>3</option>
+            </select>
+            <span class="hint w-100">自動：{% if r.x.preschool or r.x.form == '2' %}5{% else %}3{% endif %} 時間を 1 時間以上超えたら 2、2 時間以上で 3</span>
           </div>
           <div class="f"><span class="t">備考</span>
             <input type="text" name="remark" form="jz-e{{ r.visit.pk }}" value="{{ r.x.own_remark }}" maxlength="100" list="jz-remarks" aria-label="{{ r.beneficiary.full_name }} さんの備考">

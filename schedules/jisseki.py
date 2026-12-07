@@ -95,7 +95,7 @@ def day_rows(facility, day):
     absent_rows = [r for r in absent_rows if not (r['visit'].beneficiary_id in off and r.get('addon') != 'yes')]
     # 記録変更の欄（提供形態・送迎・算定時間数・備考）
     from .jisseki_rules import day_details
-    details = day_details(facility, day, [r['visit'] for r in rows])
+    details = day_details(facility, day, [r['visit'] for r in rows], {r['visit'].pk: r['minutes'] for r in rows})
     for r in rows:
         r['x'] = details[r['visit'].pk]
         r['late'] = not r['done'] and day < datetime.date.today()          # 前の日までの入れ忘れは赤
@@ -157,5 +157,5 @@ def month_sheet(facility, child, year, month):
         'days_absent_unset': sum(1 for r in rows if r['absent'] and not r.get('addon')),
         'days_missing': sum(1 for r in rows if r['missing']), 'total': fmt_minutes(total) if total else '',
         'prev_month': prev_m, 'next_month': next_m, 'sign': rules.sign_of(child, year, month),
-        'no_hours': not rules.hours_table(child, last),
+        'no_hours': not rules.hours_table(child, last) and not rules.plan_tables(child),
     }
