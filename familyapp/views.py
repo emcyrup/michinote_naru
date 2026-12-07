@@ -73,6 +73,21 @@ def request_due(facility, child):
     return first
 
 
+def record_due(facility, child):
+    """
+    先月分の実績記録票がまだ未確認なら、先月の 1 日（datetime.date）。確認済み・実績なしなら None。
+    月初に「先月分の実績の確認を行ってください。」の案内を出す（2026-12 成の要望）。
+    """
+    today = timezone.localdate()
+    prev_last = today.replace(day=1) - datetime.timedelta(days=1)
+    prev_first = prev_last.replace(day=1)
+    if jisseki_rules.sign_of(child, prev_first.year, prev_first.month):
+        return None
+    if not jisseki_rules.month_rows(facility, child, prev_first, prev_last, today=today):
+        return None
+    return prev_first
+
+
 def _safe_next(request, value):
     """ログインのあとに戻る先。このサイトの中のアドレスだけを通す"""
     if value and url_has_allowed_host_and_scheme(value, allowed_hosts={request.get_host()}, require_https=request.is_secure()) \
@@ -204,10 +219,13 @@ class HomeView(FamilyView):
         unread = services.unread_books(self.facility, self.child).count()
         news = notices.unread_count(self.facility, self.child)
         due = request_due(self.facility, self.child)
+        rec_due = record_due(self.facility, self.child)
         icons = [{**it, 'label': it['label'].format(facility=self.facility.name), 'href': reverse(it['url']),
                   'badge': unread if it['key'] == 'from_facility' else news if it['key'] == 'oshirase' else 0,
-                  'flag': '未申請' if it['key'] == 'request' and due else ''} for it in ICONS]
-        return self.page('familyapp/home.html', icons=icons, welcome=request.GET.get('welcome') == '1', request_due=due)
+                  'flag': '未申請' if it['key'] == 'request' and due else '未確認' if it['key'] == 'jisseki' and rec_due else ''}
+                 for it in ICONS]
+        return self.page('familyapp/home.html', icons=icons, welcome=request.GET.get('welcome') == '1',
+                         request_due=due, record_due=rec_due)
 
 
 class ChildSelectView(FamilyView):
@@ -241,10 +259,10 @@ def _record_sign_open(year, month, today):
 
 
 def _default_sign_name(guardian, sign=None):
-    """保護者等確認欄の既定の名前（確認済みならその名前、未確認なら登録済みの保護者名）"""
+    """保護者等確認欄の既定の名前（確認済みならその名前、未確認なら登録済みの苗字。2026-12 成の要望）"""
     if sign and sign.name:
         return sign.name
-    return (guardian.full_name or guardian.last_name or '').strip()
+    return (guardian.last_name or guardian.full_name or '').strip()
 
 
 class RecordView(FamilyView):
@@ -270,6 +288,7 @@ class RecordView(FamilyView):
             'days_used': days_used, 'days_planned': days_planned, 'days_absent': days_absent,
             'has_problems': has_problems, 'has_future': has_future,
             'sign_open': sign_open, 'can_sign': sign_open and bool(rows),
+            'record_due': record_due(self.facility, self.child),
             'sign_name': extra.pop('sign_name', _default_sign_name(self.guardian, sign)),
             **extra,
         }

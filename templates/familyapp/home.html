@@ -13,6 +13,7 @@
 </form>
 {% endif %}
 {% if request_due %}<a href="{% url 'familyapp:calendar' %}?ym={{ request_due|date:'Y-m' }}" class="fm-due"><i class="bi bi-calendar-plus" aria-hidden="true"></i><span>{{ request_due|date:'n' }}月分の利用日申請をしてください。<small>締め切り：今月の末日</small></span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+{% if record_due %}<a href="{% url 'familyapp:record' %}?ym={{ record_due|date:'Y-m' }}" class="fm-due"><i class="bi bi-clipboard-check" aria-hidden="true"></i><span>先月分（{{ record_due|date:'n' }}月）の実績の確認を行ってください。<small>タップしてまとめて確認できます</small></span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
 <nav class="fm-icons" aria-label="メニュー">
   {% for it in icons %}
   <a href="{{ it.href }}">

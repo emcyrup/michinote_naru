@@ -520,7 +520,7 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, '欠席')
         self.assertNotContains(r, 'よその備考')
         self.assertNotContains(r, f'{day_off.day}日<small>')
-        self.assertContains(r, 'value="見本 母"')
+        self.assertContains(r, 'value="見本"')
 
         # 確認する
         r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
@@ -561,6 +561,44 @@ class ScreenTests(FamilyAppTestCase):
         r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
         self.assertEqual(r.status_code, 400)
         self.assertIsNone(jisseki_rules.sign_of(self.taro, nxt.year, nxt.month))
+
+    def test_record_due_notice_for_last_month(self):
+        prev_last = self.today.replace(day=1) - datetime.timedelta(days=1)
+        prev_first = prev_last.replace(day=1)
+        prev_ym = f'{prev_first.year}-{prev_first.month:02d}'
+
+        # 先月の実績が無ければ出ない
+        self.assertIsNone(views.record_due(self.f, self.taro))
+        self.assertNotContains(self.client.get(reverse('familyapp:home')), '未確認')
+
+        # 都合欠だけの日も出ない
+        yotei.apply_personal_off(self.f, self.taro, self.mother_taro, [prev_first])
+        self.assertIsNone(views.record_due(self.f, self.taro))
+
+        # 先月の利用実績があると、ホームと実績記録票に先月分の確認案内が出る
+        ScheduledVisit.objects.create(
+            facility=self.f, beneficiary=self.taro, date=prev_first + datetime.timedelta(days=1),
+            actual_start=datetime.time(13, 0), actual_end=datetime.time(18, 0))
+        self.assertEqual(views.record_due(self.f, self.taro), prev_first)
+        home = self.client.get(reverse('familyapp:home'))
+        self.assertContains(home, '未確認')
+        self.assertContains(home, f'先月分（{prev_first.month}月）の実績の確認を行ってください。')
+        self.assertContains(home, f"{reverse('familyapp:record')}?ym={prev_ym}")
+        rec_now = self.client.get(reverse('familyapp:record'))
+        self.assertContains(rec_now, f'{prev_first.month}月分を開く')
+
+        # きょうだいには出ない
+        self.pick(self.hana)
+        self.assertNotContains(self.client.get(reverse('familyapp:home')), '未確認')
+        self.pick(self.taro)
+
+        # 先月分を確認すると消える
+        r = self.client.post(reverse('familyapp:record'), {'ym': prev_ym, 'action': 'sign', 'name': '見本'})
+        self.assertRedirects(r, f"{reverse('familyapp:record')}?ym={prev_ym}&done=signed")
+        self.assertIsNone(views.record_due(self.f, self.taro))
+        home = self.client.get(reverse('familyapp:home'))
+        self.assertNotContains(home, '未確認')
+        self.assertNotContains(home, '先月分（')
 
     def test_dev_banner_only_on_dev_and_local_hosts(self):
         hosts = ['st-naru-family.example.test', 'naru-family.example.test', 'localhost']
