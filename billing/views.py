@@ -297,6 +297,19 @@ def _suggest_addons(visit, facility, target_date, beneficiary, individual_addons
             if pk:
                 suggested_ids.add(pk)
 
+    # アイコンのホームの事業所（成）：送迎と延長支援加算は、実績記録票と同じ決まりで（schedules/jisseki_rules.py）
+    if visit and facility.home_icons and visit.status != 'absent':
+        from schedules import jisseki_rules as rules
+        pickup, dropoff = rules.ride(visit, rules.child_setting(beneficiary))
+        for on, keyword in ((pickup, '送迎加算（往'), (dropoff, '送迎加算（復')):
+            pk = find_addon_id(keyword) if on else None
+            if pk:
+                suggested_ids.add(pk)
+        level = rules.extend_of_visit(facility, visit)
+        pk = find_addon_id(rules.EXTEND_ADDON_NAMES[level]) if level else None
+        if pk:
+            suggested_ids.add(pk)
+
     # 日次記録データが必要な加算（DailyRecord を取得）
     try:
         record = DailyRecord.objects.get(
@@ -306,7 +319,8 @@ def _suggest_addons(visit, facility, target_date, beneficiary, individual_addons
         )
 
         # 延長支援加算：退室時間と施設の通常終了時刻を比較
-        if record.exit_time and facility.standard_close_time:
+        # （アイコンのホームの事業所＝成は、実績記録票と同じ決まりで下の関数の外で決める）
+        if record.exit_time and facility.standard_close_time and not facility.home_icons:
             close_dt  = datetime.datetime.combine(target_date, facility.standard_close_time)
             depart_dt = datetime.datetime.combine(target_date, record.exit_time)
             diff_minutes = (depart_dt - close_dt).total_seconds() / 60

@@ -37,6 +37,9 @@ class ScheduledVisit(models.Model):
     # 送迎：False のあいだは、子どもの設定（送迎なし）どおり往・復とも付く。True なら has_pickup・has_dropoff のとおり
     ride_manual = models.BooleanField(default=False, verbose_name='送迎をその日だけ変えた')
     remark = models.CharField(max_length=100, blank=True, verbose_name='実績記録票の備考')
+    # 延長支援加算：空なら時間から自動（基本の時間＋1 時間で 2・＋2 時間で 3）。'0' は付けない、'1'〜'3' はその区分に固定
+    extend_manual = models.CharField(max_length=1, blank=True, choices=[('0', 'なし'), ('1', '1'), ('2', '2'), ('3', '3')],
+                                     verbose_name='延長支援加算（その日だけ変える）')
     created_at  = models.DateTimeField(auto_now_add=True)
     updated_at  = models.DateTimeField(auto_now=True)
 
@@ -78,17 +81,20 @@ class JissekiChildSetting(models.Model):
 
 
 class CalcHours(models.Model):
-    """算定時間数（子ども・曜日ごと）。valid_from の日からこの数。変わるときは新しい日付で足す"""
+    """
+    算定時間数（子ども・曜日ごと）を手で入れたもの。valid_from の日からこの数。変わるときは新しい日付で足す。
+    個別支援計画の別表の提供時間（SupportPlan.form_extra['weekly']）がある曜日は、そちらが先（schedules/jisseki_rules.py）
+    """
     WEEKDAYS = [('mon', '月'), ('tue', '火'), ('wed', '水'), ('thu', '木'), ('fri', '金'), ('sat', '土'), ('sun', '日')]
     beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name='calc_hours', verbose_name='利用者')
     valid_from = models.DateField(verbose_name='この日から')
-    mon = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='月')
-    tue = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='火')
-    wed = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='水')
-    thu = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='木')
-    fri = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='金')
-    sat = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='土')
-    sun = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, verbose_name='日')
+    mon = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='月')
+    tue = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='火')
+    wed = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='水')
+    thu = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='木')
+    fri = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='金')
+    sat = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='土')
+    sun = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, verbose_name='日')
 
     class Meta:
         verbose_name = '算定時間数'
