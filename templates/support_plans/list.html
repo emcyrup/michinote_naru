@@ -9,9 +9,14 @@
 
   <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h5 class="mb-0 fw-bold"><i class="bi bi-diagram-3 me-2"></i>個別支援計画</h5>
-    <a href="{% url 'support_plans:create' %}" class="btn btn-primary">
-      <i class="bi bi-plus-lg me-1"></i>新しい計画を作る
-    </a>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="{% url 'support_plans:import' %}" class="btn btn-outline-primary" title="紙やエクセルで作った計画（PDF・写真・エクセル）を読み取って入れます">
+        <i class="bi bi-upload me-1"></i>いままでの計画を取り込む
+      </a>
+      <a href="{% url 'support_plans:create' %}" class="btn btn-primary">
+        <i class="bi bi-plus-lg me-1"></i>新しい計画を作る
+      </a>
+    </div>
   </div>
 
   <div class="subnav mb-3">
@@ -86,7 +91,7 @@
     {% else %}
     <div class="empty-state">
       <div class="empty-state-title">計画がありません</div>
-      <div class="empty-state-text">「新しい計画を作る」から、アセスメント → 原案 → 担当者会議 → 同意・交付 → モニタリング の順に進めます。</div>
+      <div class="empty-state-text">「新しい計画を作る」から、アセスメント → 原案 → 担当者会議 → 同意・交付 → モニタリング の順に進めます。紙やエクセルで作った計画は「いままでの計画を取り込む」から入れられます。</div>
     </div>
     {% endif %}
   </div>
