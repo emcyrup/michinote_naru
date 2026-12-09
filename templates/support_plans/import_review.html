@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+
+{% block title %}取り込む内容を確かめる — 放課後等デイサービス業務支援{% endblock %}
+{% block page_title %}取り込む内容を確かめる{% endblock %}
+{% block nav_plans %}active{% endblock %}
+
+{% block content %}
+<div class="px-2" style="max-width: 860px;">
+  <div class="mb-3">
+    <a href="{% url 'support_plans:import' %}?beneficiary={{ child.pk }}" class="text-muted small"><i class="bi bi-arrow-left me-1"></i>ファイルを選び直す</a>
+  </div>
+
+  <div class="alert alert-info small">
+    <i class="bi bi-info-circle me-1"></i><strong>{{ child.full_name }}</strong> さんの計画として読み取りました。<strong>まだ保存されていません。</strong>
+    元の計画書と見比べて、違うところを直してから、いちばん下の「この内容で取り込む」を押してください。
+    {% if docs %}<div class="mt-1">元のファイル：{% for d in docs %}<a href="{{ d.file.url }}" target="_blank" rel="noopener" class="me-2"><i class="bi bi-paperclip"></i>{{ d.file_name }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% if data.unreadable %}
+  <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle me-1"></i>AI が読めなかった・迷ったところ：{{ data.unreadable|linebreaksbr }}</div>
+  {% endif %}
+  {% if errors %}
+  <div class="alert alert-danger small" id="pi-errors">
+    <ul class="mb-0 ps-3">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <form method="post" id="pi-save">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save">
+    <input type="hidden" name="beneficiary" value="{{ child.pk }}">
+    {% for d in docs %}<input type="hidden" name="docs" value="{{ d.pk }}">{% endfor %}
+
+    <div class="card mb-3">
+      <div class="card-header fw-bold">計画の扱い <span class="text-danger">*</span></div>
+      <div class="card-body">
+        {% for value, label, note in kinds %}
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="radio" name="kind" id="pi-kind-{{ value }}" value="{{ value }}" {% if kind == value %}checked{% endif %} required>
+          <label class="form-check-label" for="pi-kind-{{ value }}"><strong>{{ label }}</strong><span class="small text-muted d-block">{{ note }}</span></label>
+        </div>
+        {% endfor %}
+        {% if active_plans %}
+        <div class="small text-warning-emphasis mt-2"><i class="bi bi-exclamation-triangle me-1"></i>{{ child.full_name }} さんには、実施中の計画がすでにあります（{% for p in active_plans %}<a href="{% url 'support_plans:detail' p.pk %}" target="_blank">{{ p.title }}</a>{% if not forloop.last %}、{% endif %}{% endfor %}）。同じ計画を二重に入れていないか確かめてください。</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header fw-bold">計画</div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-md-7">
+            <label class="form-label">計画名 <span class="text-danger">*</span></label>
+            {{ form.title }}
+          </div>
+          <div class="col-md-5">
+            <label class="form-label">{{ form.manager.label }}</label>
+            {{ form.manager }}
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label" for="pi-ps">計画期間（開始）</label>
+            <input type="date" name="period_start" id="pi-ps" class="form-control" value="{{ data.period_start|date:'Y-m-d' }}">
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label" for="pi-pe">計画期間（終了）</label>
+            <input type="date" name="period_end" id="pi-pe" class="form-control" value="{{ data.period_end|date:'Y-m-d' }}">
+          </div>
+          <div class="col-6 col-md-4">
+            <label class="form-label" for="pi-cd">保護者の同意日</label>
+            <input type="date" name="consent_date" id="pi-cd" class="form-control" value="{{ data.consent_date|date:'Y-m-d' }}">
+            <div class="form-text">実施中の計画で、書いてあれば</div>
+          </div>
+          {% for key, label, value in texts %}
+          <div class="col-12">
+            <label class="form-label" for="pi-{{ key }}">{{ label }}</label>
+            <textarea name="{{ key }}" id="pi-{{ key }}" class="form-control" rows="{% if key == 'service_hours' %}2{% else %}4{% endif %}">{{ value }}</textarea>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header fw-bold">長期目標</div>
+      <div class="card-body">
+        {% for i, g in longs %}
+        <div class="row g-2 mb-2">
+          <div class="col-md-9">
+            <textarea name="l{{ i }}_content" class="form-control" rows="2" maxlength="200" placeholder="長期目標{% if not g.content %}（足すときだけ）{% endif %}" aria-label="長期目標 {{ forloop.counter }}">{{ g.content }}</textarea>
+          </div>
+          <div class="col-md-3">
+            <input type="date" name="l{{ i }}_target_date" class="form-control" value="{{ g.target_date|date:'Y-m-d' }}" aria-label="長期目標 {{ forloop.counter }} の達成時期">
+            <div class="form-text">達成時期（空なら計画期間の終わり）</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header fw-bold">短期目標・支援目標の表</div>
+      <div class="card-body">
+        <div class="small text-muted mb-2">1 行が 1 つの目標です。使わない行は空のままで（目標と支援内容が空の行は入りません）。達成時期の日付は、計画期間の終わりが入ります。</div>
+        {% for i, cols in shorts %}
+        <div class="border rounded p-2 mb-2 pi-goal">
+          <div class="small fw-bold text-muted mb-1">{{ forloop.counter }} 行目</div>
+          <div class="row g-2">
+            {% for key, label, value in cols %}
+            <div class="{% if key == 'content' or key == 'support_content' or key == 'notes' %}col-12{% else %}col-6 col-md-3{% endif %}">
+              <label class="form-label small mb-0" for="pi-s{{ i }}-{{ key }}">{{ label }}</label>
+              {% if key == 'content' or key == 'support_content' or key == 'notes' %}
+              <textarea name="s{{ i }}_{{ key }}" id="pi-s{{ i }}-{{ key }}" class="form-control form-control-sm" rows="{% if key == 'support_content' %}3{% else %}2{% endif %}" {% if key == 'content' %}maxlength="200"{% endif %}>{{ value }}</textarea>
+              {% else %}
+              <input type="text" name="s{{ i }}_{{ key }}" id="pi-s{{ i }}-{{ key }}" class="form-control form-control-sm" maxlength="100" value="{{ value }}">
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header fw-bold">別表の提供時間（曜日ごと）</div>
+      <div class="card-body">
+        <div class="small text-muted mb-2">計画書に曜日ごとの時間が書いてあるときだけ。実績記録票の算定時間数に自動で入ります（あとから「別表の提供時間」でも入れられます）。</div>
+        <div class="row g-2">
+          {% for key, label, w in weekly %}
+          <div class="col-12 col-sm-6 col-lg-4">
+            <div class="input-group input-group-sm">
+              <span class="input-group-text" style="width: 4.2em;">{{ label }}</span>
+              <input type="time" name="w_{{ key }}_s" class="form-control" value="{{ w.start }}" aria-label="{{ label }} 開始">
+              <span class="input-group-text">〜</span>
+              <input type="time" name="w_{{ key }}_e" class="form-control" value="{{ w.end }}" aria-label="{{ label }} 終了">
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex gap-2 justify-content-end mb-4">
+      <a href="{% url 'support_plans:list' %}" class="btn btn-outline-secondary">やめる</a>
+      <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>この内容で取り込む</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

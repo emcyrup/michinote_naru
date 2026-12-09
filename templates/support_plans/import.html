@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+
+{% block title %}いままでの計画を取り込む — 放課後等デイサービス業務支援{% endblock %}
+{% block page_title %}いままでの計画を取り込む{% endblock %}
+{% block nav_plans %}active{% endblock %}
+
+{% block content %}
+<div class="px-2" style="max-width: 640px;">
+  <div class="mb-3">
+    <a href="{% url 'support_plans:list' %}" class="text-muted small"><i class="bi bi-arrow-left me-1"></i>計画一覧に戻る</a>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <h6 class="fw-bold mb-2">取り込みの流れ</h6>
+      <ol class="mb-0 small" style="padding-left: 1.2rem;">
+        <li>{{ terms.beneficiary }}と、計画書のファイル（PDF・写真・エクセル）を選ぶ</li>
+        <li>AI が読み取って、計画の欄（期間・意向・方針・目標・支援内容など）に書き写す</li>
+        <li>内容を確かめて直し、「実施中」か「原案」かを選んで保存する</li>
+      </ol>
+      <div class="text-muted small mt-2">読み取っただけでは計画は作られません。元のファイルは、計画と一緒に残ります。</div>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" id="pi-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="read">
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <label class="form-label" for="pi-child">{{ terms.beneficiary }} <span class="text-danger">*</span></label>
+          <select name="beneficiary" id="pi-child" class="form-select" required>
+            <option value="">-- 選択してください --</option>
+            {% for b in beneficiaries %}
+            <option value="{{ b.pk }}" {% if selected and selected.pk == b.pk %}selected{% endif %}>{{ b.full_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-1">
+          <label class="form-label" for="pi-files">計画書のファイル <span class="text-danger">*</span></label>
+          <input type="file" name="files" id="pi-files" class="form-control" multiple required accept="{{ accept }}">
+          <div class="form-text">
+            PDF は 1 つ、写真（JPEG・PNG）は {{ max_files }} 枚まで、エクセルは .xlsx。1 回に 1 人・1 つの計画ぶんを選んでください。<br>
+            古い形のエクセル（.xls）は、.xlsx に保存し直すか PDF にしてください。
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="d-flex gap-2 justify-content-end align-items-center">
+      <span class="small text-muted d-none" id="pi-wait"><span class="spinner-border spinner-border-sm me-1"></span>読み取っています（1 分ほどかかることがあります）…</span>
+      <a href="{% url 'support_plans:list' %}" class="btn btn-outline-secondary">キャンセル</a>
+      <button type="submit" class="btn btn-primary" id="pi-go"><i class="bi bi-magic me-1"></i>読み取る</button>
+    </div>
+  </form>
+</div>
+<script>
+document.getElementById('pi-form').addEventListener('submit', function () {
+  document.getElementById('pi-go').disabled = true;
+  document.getElementById('pi-wait').classList.remove('d-none');
+});
+</script>
+{% endblock %}
