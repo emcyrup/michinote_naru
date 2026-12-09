@@ -16,6 +16,7 @@ from .forms import (
     AssessmentForm, ConsentDeliveryForm, MonitoringRecordForm, MonitoringSettingForm, PlanDraftForm, PlanGoalForm,
     StaffMeetingForm, SupportPlanForm,
 )
+from . import importer
 from .models import MonitoringRecord, PlanGoal, SupportPlan
 from config.pdf import media_url_fetcher
 from config.utils import to_int
@@ -132,6 +133,7 @@ class PlanDetailView(PlanMixin, View):
             'goals': plan.goals.all(),
             'monitoring_records': plan.monitoring_records.all()[:5],
             'successor': getattr(plan, 'successor', None),
+            'source_docs': importer.source_docs(plan),
         })
 
 

@@ -55,6 +55,13 @@
         </div>
       </div>
       {% include 'support_plans/_stepper.html' with progress=progress plan=plan %}
+      {% if plan.form_extra.imported %}
+      <div class="small text-muted mt-3 pt-2 border-top">
+        <i class="bi bi-upload me-1"></i>いままでの計画を取り込んだものです。
+        {% if source_docs %}取り込み元：{% for d in source_docs %}<a href="{{ d.file.url }}" target="_blank" rel="noopener" class="me-2"><i class="bi bi-paperclip"></i>{{ d.file_name|default:'ファイル' }}</a>{% endfor %}{% endif %}
+        内容を直すときは「様式のまま編集」から。
+      </div>
+      {% endif %}
     </div>
   </div>
 

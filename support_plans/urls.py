@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import behavior_views, views
+from . import behavior_views, import_views, views
 
 app_name = 'support_plans'
 
@@ -16,6 +16,7 @@ urlpatterns = [
     path('behavior/<int:pk>/print/', behavior_views.SheetPrintView.as_view(), name='behavior_print'),
     path('behavior/<int:pk>/ai/', behavior_views.SheetAiView.as_view(), name='behavior_ai'),
     path('new/', views.PlanCreateView.as_view(), name='create'),
+    path('import/', import_views.PlanImportView.as_view(), name='import'),
     path('<int:pk>/', views.PlanDetailView.as_view(), name='detail'),
     path('<int:pk>/print/', views.PlanPrintView.as_view(), name='print'),
     path('<int:pk>/pdf/', views.PlanPdfView.as_view(), name='pdf'),
