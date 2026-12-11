@@ -430,9 +430,11 @@ class CalendarView(FamilyView):
     FLASH = 'family_flash_request'
 
     def get(self, request):
-        year, month = yotei.parse_ym(request.GET.get('ym'))
-        applying = request.GET.get('apply') == '1'
         window = request_window()
+        ym_param = (request.GET.get('ym') or '').strip()
+        # 月の指定が無いときは、申請する来月を最初に開く（2026-12 成の要望）
+        year, month = yotei.parse_ym(ym_param) if ym_param else (window[0].year, window[0].month)
+        applying = request.GET.get('apply') == '1'
         view = yotei.month_view(self.facility, year, month, child=self.child, window=window if applying else None)
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None
         if flash:

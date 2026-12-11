@@ -411,10 +411,16 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, 'クッキング')                  # カレンダーの中には出る
         self.assertNotContains(r, f'{day.month}月の予定')     # 下の一覧は出さない
         self.assertNotContains(r, '<ul class="cal-agenda"')
-        # いまの月を見ていても、「利用日を申請する」は申請できる月を開く
+        # 月の指定なしで開くと、申請する来月を最初に表示する。「利用日を一括申請する」ボタンも来月を開く（2026-12 成の要望）
         r = self.client.get(reverse('familyapp:calendar'))
         first = views.request_window()[0]
+        self.assertContains(r, f'{first.year}年{first.month}月')
+        self.assertContains(r, '利用日を一括申請する')
         self.assertContains(r, f'?ym={first.year}-{first.month:02d}&apply=1')
+        # 今月を開いていても、「利用日を一括申請する」は申請できる来月を開く
+        r_now = self.client.get(f"{reverse('familyapp:calendar')}?ym={self.today.year}-{self.today.month:02d}")
+        self.assertContains(r_now, f'{self.today.year}年{self.today.month}月')
+        self.assertContains(r_now, f'?ym={first.year}-{first.month:02d}&apply=1')
 
     def test_calendar_shows_only_events_for_this_childs_groups(self):
         # 予定ごとの見せる相手（2026-11-22〜）：全員向けと、その子が入っているグループ向けだけ。グループの名前は出さない
