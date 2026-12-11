@@ -175,6 +175,9 @@ class ScreenTests(FamilyAppTestCase):
         r = self.client.get(reverse('familyapp:book_from'))
         self.assertContains(r, 'きょうは公園で遊びました。')
         self.assertNotContains(r, 'よその子の連絡帳')
+        self.assertNotContains(r, 'これまでの連絡帳')
+        self.assertContains(r, 'id="bk-cal-toggle"')
+        self.assertContains(r, self.today.isoformat())
         r = self.client.get(reverse('familyapp:book_from') + f'?date={self.today - datetime.timedelta(days=1)}')
         self.assertNotContains(r, '下書きの文')
         self.assertContains(r, 'この日の連絡帳はありません')
@@ -251,6 +254,38 @@ class ScreenTests(FamilyAppTestCase):
         r = self.client.get(url)
         self.assertContains(r, '17:30 に迎えに行きます')
         self.assertNotContains(r, 'よその家の連絡')
+        self.assertContains(r, '例：17:00自宅送り')
+        self.assertNotContains(r, '日にちを押すと選べます')
+        self.assertNotContains(r, 'id="fm-picked"')
+        self.assertContains(r, 'id="fm-picked2"')
+
+    def test_contact_history_grouped_by_month_and_book_calendar_marks(self):
+        prev_day = self.today.replace(day=1) - datetime.timedelta(days=1)
+        FamilyMessage.objects.create(
+            facility=self.f, beneficiary=self.taro, kind=FamilyMessage.KIND_OTHER,
+            target_date=self.today, sent_on=self.today, body='今月の連絡', sender_name='見本 母')
+        FamilyMessage.objects.create(
+            facility=self.f, beneficiary=self.taro, kind=FamilyMessage.KIND_OTHER,
+            target_date=prev_day, sent_on=prev_day, body='先月の連絡', sender_name='見本 母')
+        r = self.client.get(reverse('familyapp:message'))
+        html = r.content.decode()
+        now_label = f'{self.today.month}月の連絡'
+        prev_label = f'{prev_day.month}月の連絡' if prev_day.year == self.today.year else f'{prev_day.year}年{prev_day.month}月の連絡'
+        self.assertContains(r, '<details class="fm-month">')
+        self.assertLess(html.index(now_label), html.index(prev_label))
+
+        # 連絡帳（保護者より）のカレンダー：来所日（欠席を除く）に印が付き、よその子は付かない
+        visit_day = self.today - datetime.timedelta(days=2)
+        absent_day = self.today - datetime.timedelta(days=3)
+        other_day = self.today - datetime.timedelta(days=4)
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=visit_day)
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=absent_day, status=ScheduledVisit.STATUS_ABSENT)
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.jiro, date=other_day)
+        r = self.client.get(reverse('familyapp:book_to'))
+        self.assertContains(r, 'id="bk-cal-toggle"')
+        self.assertContains(r, visit_day.isoformat())
+        self.assertNotContains(r, absent_day.isoformat())
+        self.assertNotContains(r, other_day.isoformat())
 
     # ---- 予定と利用日申請
     def test_calendar_and_request(self):
@@ -469,6 +504,8 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(self.client.get(reverse('familyapp:home')), 'まだ読んでいないもの 2 件')
         r = self.client.get(reverse('familyapp:notice'))
         body = r.content.decode()
+        self.assertContains(r, '<details class="nt-card')
+        self.assertContains(r, '<summary class="nt-sum">')
         self.assertLess(body.index('あたらしいお知らせ'), body.index('ふるいお知らせ'))
         self.assertNotContains(r, 'よその子だけのお知らせ')
         self.assertNotContains(r, '下書きのお知らせ')

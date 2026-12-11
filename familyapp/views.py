@@ -321,14 +321,31 @@ class RecordView(FamilyView):
 
 
 # ---------------------------------------------------------------- 連絡帳
+def _book_calendar_marks(facility, child, extra_days=()):
+    """連絡帳カレンダーで 🟢 を付ける日（来所予定・欠席以外＋連絡帳のある日）"""
+    from schedules.models import ScheduledVisit
+    today = timezone.localdate()
+    start = today - datetime.timedelta(days=365)
+    end = today + datetime.timedelta(days=92)
+    visits = ScheduledVisit.objects.filter(
+        facility=facility, beneficiary=child, date__range=(start, end)
+    ).exclude(status=ScheduledVisit.STATUS_ABSENT).values_list('date', flat=True)
+    days = set(visits) | set(extra_days)
+    return sorted(d.isoformat() for d in days)
+
+
 class BookFromView(FamilyView):
-    """連絡帳（事業所より）：日ごとに読む。←→ で前の日・次の日。確認すると、職員の画面に「確認済み」と出る"""
+    """連絡帳（事業所より）：日ごとに読む。←→ で前の日・次の日、日付/カレンダーから移動。確認すると職員画面に「確認済み」と出る"""
 
     def get(self, request):
         day = parse_day(request.GET.get('date'))
         books = ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, status=ContactBook.STATUS_SENT)
-        return self.page('familyapp/book_from.html', **day_nav(day), book=books.filter(date=day).first(),
-                         recent=list(books.order_by('-date')[:14]), read_on_open=BOOK_READ_ON_OPEN)
+        book_days = list(books.values_list('date', flat=True))
+        unread_days = sorted(d.isoformat() for d in books.filter(read_at__isnull=True).values_list('date', flat=True))
+        return self.page('familyapp/book_from.html', **day_nav(day),
+                         book=books.filter(date=day).first(),
+                         marked_days=_book_calendar_marks(self.facility, self.child, book_days),
+                         unread_days=unread_days, read_on_open=BOOK_READ_ON_OPEN)
 
     def post(self, request):
         try:
@@ -347,12 +364,16 @@ class BookFromView(FamilyView):
 
 
 class BookToView(FamilyView):
-    """連絡帳（保護者より）：その日の子どもの様子・伝えたいことを書いて送る。←→ で前の日・次の日"""
+    """連絡帳（保護者より）：その日の子どもの様子・伝えたいことを書いて送る。←→ で前の日・次の日、日付/カレンダーから移動"""
     template_name = 'familyapp/book_to.html'
 
     def context(self, day, **extra):
         notes = ParentNote.objects.filter(facility=self.facility, beneficiary=self.child, date=day).order_by('created_at')
-        return {**day_nav(day), 'notes': notes, 'writable': services.note_writable(day), 'body_max': ParentNote.BODY_MAX, **extra}
+        note_days = list(ParentNote.objects.filter(facility=self.facility, beneficiary=self.child).values_list('date', flat=True))
+        return {**day_nav(day), 'notes': notes, 'writable': services.note_writable(day),
+                'body_max': ParentNote.BODY_MAX,
+                'marked_days': _book_calendar_marks(self.facility, self.child, note_days),
+                'unread_days': [], **extra}
 
     def get(self, request):
         day = parse_day(request.GET.get('date'))
@@ -378,13 +399,20 @@ class ContactFormView(FamilyView):
 
     def context(self, **extra):
         first, last = services.date_range()
-        # その子についての連絡（もう一方の保護者が送ったものも出す：二重に送らずに済むように）
-        sent = (FamilyMessage.objects.filter(facility=self.facility, beneficiary=self.child, kind=self.kind,
-                                             target_date__gte=first - datetime.timedelta(days=14))
-                .order_by('-target_date', '-created_at')[:30])
+        # その子についての連絡（もう一方の保護者が送ったものも出す：二重に送らずに済むように）。月ごとにまとめて新しい月が上
+        sent = list(FamilyMessage.objects.filter(facility=self.facility, beneficiary=self.child, kind=self.kind,
+                                                 target_date__gte=first - datetime.timedelta(days=365))
+                    .order_by('-target_date', '-created_at')[:200])
+        sent_months = []
+        for m in sent:
+            key = (m.target_date.year, m.target_date.month)
+            if not sent_months or (sent_months[-1]['year'], sent_months[-1]['month']) != key:
+                label = f'{key[1]}月の連絡' if key[0] == first.year else f'{key[0]}年{key[1]}月の連絡'
+                sent_months.append({'year': key[0], 'month': key[1], 'label': label, 'items': []})
+            sent_months[-1]['items'].append(m)
         return {'kind': self.kind, 'is_absence': self.kind == FamilyMessage.KIND_ABSENCE, 'today': first, 'last_day': last,
                 'dates_max': services.DATES_MAX, 'body_max': FamilyMessage.BODY_MAX, 'reasons': FamilyMessage.REASON_CHOICES,
-                'sent': sent, **extra}
+                'sent': sent, 'sent_months': sent_months, **extra}
 
     def get(self, request):
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None

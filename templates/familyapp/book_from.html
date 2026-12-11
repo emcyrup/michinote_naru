@@ -2,7 +2,7 @@
 {% block title %}連絡帳 {{ facility.name }}より — {{ day|date:'n月j日' }}{% endblock %}
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>連絡帳　{{ facility.name }}より</div>
-{% include 'family/_day_nav.html' %}
+{% include 'familyapp/_book_day_nav.html' %}
 
 {% if book %}
 <div class="fm-card">
@@ -20,18 +20,6 @@
 </div>
 {% else %}
 <div class="fm-card text-center text-muted">この日の連絡帳はありません。</div>
-{% endif %}
-
-{% if recent %}
-<div class="fw-bold mt-4 mb-2">これまでの連絡帳</div>
-<div class="list-group">
-  {% for r in recent %}
-  <a href="?date={{ r.date|date:'Y-m-d' }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center {% if r.date == day %}fm-now{% endif %}"{% if r.date == day %} aria-current="true"{% endif %}>
-    <span>{{ r.date|date:'n月j日（D）' }}</span>
-    {% if not r.is_read %}<span class="badge rounded-pill" style="background:#d63a2f;">まだ読んでいません</span>{% endif %}
-  </a>
-  {% endfor %}
-</div>
 {% endif %}
 
 {% if book and not book.is_read and read_on_open %}

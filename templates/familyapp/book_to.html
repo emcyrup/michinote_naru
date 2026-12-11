@@ -2,7 +2,7 @@
 {% block title %}連絡帳 保護者より — {{ day|date:'n月j日' }}{% endblock %}
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>連絡帳　保護者より</div>
-{% include 'family/_day_nav.html' %}
+{% include 'familyapp/_book_day_nav.html' %}
 
 {% if sent %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>送りました。</div>{% endif %}
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}

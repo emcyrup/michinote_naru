@@ -1,0 +1,89 @@
+{# 連絡帳の日付切り替え（◀ 日付＋カレンダーマーク ▶）。日付・カレンダーマークを押すとカレンダーが開き、日にちを押して移動できる #}
+<style>
+  .bk-daybtn { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; border: 0; background: transparent; padding: 6px 8px; border-radius: 10px; color: inherit; cursor: pointer; }
+  .bk-daybtn:active, .bk-daybtn:focus-visible { background: #f3f0ea; }
+  .bk-daybtn .bk-cal-ic { font-size: 1.05rem; color: var(--brand); }
+  .bk-cal { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 10px; margin: -4px 0 12px; }
+  .bk-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .bk-cal-head button { width: 42px; height: 42px; border: 0; border-radius: 10px; background: #f3f0ea; font-size: 1.15rem; color: #333; }
+  .bk-cal-ym { font-weight: 700; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+  .bk-cal-ym a { font-size: .78rem; font-weight: 400; color: var(--brand); text-decoration: none; }
+  .bk-cal table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 3px; }
+  .bk-cal th { text-align: center; font-size: .74rem; color: #6b6257; font-weight: 400; padding: 2px 0; }
+  .bk-cal th.sun { color: #c0392b; } .bk-cal th.sat { color: #2b6cb0; }
+  .bk-cal td { padding: 0; }
+  .bk-cal td a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; aspect-ratio: 1 / 1; border: 1px solid #eee9e0; border-radius: 10px; background: #fff; font-size: .95rem; color: #2f2a24; text-decoration: none; font-variant-numeric: tabular-nums; }
+  .bk-cal td a.sun { color: #c0392b; } .bk-cal td a.sat { color: #2b6cb0; }
+  .bk-cal td a.is-today { outline: 2px solid var(--brand); outline-offset: -2px; }
+  .bk-cal td a.is-cur { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+  .bk-dot { width: 7px; height: 7px; border-radius: 50%; background: #2f9e5b; display: inline-block; }
+  .bk-dot.is-unread { background: #d63a2f; }
+  .bk-cal td a.is-cur .bk-dot { background: #b8f2cc; }
+  .bk-cal td a.is-cur .bk-dot.is-unread { background: #ffd0cc; }
+  .bk-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .76rem; color: #6b6257; margin-top: 8px; padding: 0 2px; }
+  .bk-legend span { display: inline-flex; align-items: center; gap: 4px; }
+</style>
+
+<div class="fm-daynav" role="group" aria-label="日付の切り替え">
+  <a href="?date={{ prev_day|date:'Y-m-d' }}" aria-label="前の日"><i class="bi bi-chevron-left"></i></a>
+  <button type="button" class="bk-daybtn" id="bk-cal-toggle" aria-expanded="false" aria-controls="bk-cal-panel">
+    <span class="d">{{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="t">きょう</span>{% endif %}</span>
+    <i class="bi bi-calendar3 bk-cal-ic" aria-hidden="true"></i>
+  </button>
+  <a href="?date={{ next_day|date:'Y-m-d' }}" aria-label="次の日"><i class="bi bi-chevron-right"></i></a>
+</div>
+
+<div class="bk-cal" id="bk-cal-panel" hidden>
+  <div class="bk-cal-head">
+    <button type="button" id="bk-prev" aria-label="前の月"><i class="bi bi-chevron-left"></i></button>
+    <div class="bk-cal-ym"><span id="bk-month"></span><a href="?date={{ today|date:'Y-m-d' }}">きょう</a></div>
+    <button type="button" id="bk-next" aria-label="次の月"><i class="bi bi-chevron-right"></i></button>
+  </div>
+  <table aria-label="カレンダーから日にちを選ぶ">
+    <thead><tr><th class="sun">日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th class="sat">土</th></tr></thead>
+    <tbody id="bk-grid"></tbody>
+  </table>
+  <div class="bk-legend">
+    <span><i class="bk-dot"></i>来所・連絡帳のある日</span>
+    {% if unread_days %}<span><i class="bk-dot is-unread"></i>まだ読んでいない連絡帳</span>{% endif %}
+  </div>
+</div>
+
+{{ marked_days|json_script:"bk-marked-days" }}
+{{ unread_days|json_script:"bk-unread-days" }}
+<script>
+(function () {
+  var CUR = '{{ day|date:"Y-m-d" }}', TODAY = '{{ today|date:"Y-m-d" }}';
+  var toggle = document.getElementById('bk-cal-toggle'), panel = document.getElementById('bk-cal-panel');
+  var grid = document.getElementById('bk-grid'), monthEl = document.getElementById('bk-month');
+  var prev = document.getElementById('bk-prev'), next = document.getElementById('bk-next');
+  var marked = {}, unread = {};
+  (JSON.parse(document.getElementById('bk-marked-days').textContent) || []).forEach(function (d) { marked[d] = true; });
+  (JSON.parse(document.getElementById('bk-unread-days').textContent) || []).forEach(function (d) { unread[d] = true; });
+  var view = new Date(+CUR.slice(0, 4), +CUR.slice(5, 7) - 1, 1);
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(y, m, d) { return y + '-' + pad(m + 1) + '-' + pad(d); }
+  function draw() {
+    var y = view.getFullYear(), m = view.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+    monthEl.textContent = y + '年' + (m + 1) + '月';
+    var html = '<tr>', i, d;
+    for (i = 0; i < first; i++) html += '<td></td>';
+    for (d = 1; d <= days; d++) {
+      var s = iso(y, m, d), w = (first + d - 1) % 7;
+      var cls = (w === 0 ? 'sun ' : w === 6 ? 'sat ' : '') + (s === TODAY ? 'is-today ' : '') + (s === CUR ? 'is-cur' : '');
+      var dot = unread[s] ? '<i class="bk-dot is-unread" aria-label="未読"></i>' : (marked[s] ? '<i class="bk-dot" aria-label="あり"></i>' : '');
+      html += '<td><a href="?date=' + s + '" class="' + cls + '"><span>' + d + '</span>' + dot + '</a></td>';
+      if (w === 6 && d < days) html += '</tr><tr>';
+    }
+    grid.innerHTML = html + '</tr>';
+  }
+  toggle.addEventListener('click', function () {
+    var open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) draw();
+  });
+  prev.addEventListener('click', function () { view.setMonth(view.getMonth() - 1); draw(); });
+  next.addEventListener('click', function () { view.setMonth(view.getMonth() + 1); draw(); });
+})();
+</script>
