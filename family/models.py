@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from beneficiaries.models import Beneficiary
 from facilities.models import Facility
+from facilities.uploads import book_photo_upload_to
 
 
 def _new_token():
@@ -223,6 +224,27 @@ class ContactBook(models.Model):
     @property
     def is_read(self):
         return self.read_at is not None
+
+
+class ContactBookPhoto(models.Model):
+    """
+    連絡帳（事業所より）に付ける写真。1 件の連絡帳に 3 枚まで（services.BOOK_PHOTO_MAX）。
+    職員の画面で切り取り・スタンプ（名札などを隠す）をしてから送られてくる。保存のときに JPEG に作り直し、撮影場所などの情報は落とす。
+    保護者に見えるのは、連絡帳と同じく送信済みのものだけ。
+    """
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name='+')
+    book = models.ForeignKey(ContactBook, on_delete=models.CASCADE, related_name='photos', verbose_name='連絡帳')
+    image = models.ImageField(upload_to=book_photo_upload_to, verbose_name='写真')
+    order = models.PositiveSmallIntegerField(default=0, verbose_name='並び順')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = '連絡帳の写真'
+        verbose_name_plural = '連絡帳の写真'
+        ordering = ['order', 'pk']
+
+    def __str__(self):
+        return f'{self.book} 写真{self.order + 1}'
 
 
 class ParentNote(models.Model):
