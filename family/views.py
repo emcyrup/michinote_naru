@@ -512,6 +512,8 @@ class StaffBookEditView(LoginRequiredMixin, View):
                 'notes': notes, 'older_notes': older_notes, 'ai_ok': bool(settings.ANTHROPIC_API_KEY),
                 'visit': ScheduledVisit.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day).first(),
                 'line_linked': self.child.guardians.filter(line_linked=True).exists(),
+                'line_on': services.line_ready(self.facility),
+                'photos': services.book_photos(book), 'photo_max': services.BOOK_PHOTO_MAX,
                 'journal_text': journal_text, 'body_max': ContactBook.BODY_MAX,
                 'day_nav_query': '', **extra}
 
@@ -526,25 +528,31 @@ class StaffBookEditView(LoginRequiredMixin, View):
         send = request.POST.get('action') == 'send'
         if send and not body:
             return render(request, 'family/staff_book_edit.html', self.context(error='内容を書いてから送信してください。', draft=body), status=400)
-        if not send:
-            # 送信済みの連絡帳は、保存だけでは書き換えない（保護者に見えている文が、知らせなしに変わらないように）
-            if ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day,
-                                          status=ContactBook.STATUS_SENT).exists():
-                messages.info(request, '送信済みの連絡帳は「送り直す」で差し替えてください（下書きとしては保存していません）。')
-            else:
-                services.save_book(self.facility, self.child, self.day, body, request.user, send=False)
-                messages.success(request, '下書きを保存しました（保護者にはまだ見えません）。')
-            return redirect(f'{reverse("family:staff_book_edit", args=[self.child.pk])}?date={self.day.isoformat()}')
-        book, delivered = services.save_book(self.facility, self.child, self.day, body, request.user, send=True)
+        photos = {'new_photos': request.FILES.getlist('photos'), 'delete_photos': request.POST.getlist('photo_delete')}
+        try:
+            if not send:
+                # 送信済みの連絡帳は、保存だけでは書き換えない（保護者に見えている文が、知らせなしに変わらないように）
+                if ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day,
+                                              status=ContactBook.STATUS_SENT).exists():
+                    messages.info(request, '送信済みの連絡帳は「送り直す」で差し替えてください（下書きとしては保存していません）。')
+                else:
+                    services.save_book(self.facility, self.child, self.day, body, request.user, send=False, **photos)
+                    messages.success(request, '下書きを保存しました（保護者にはまだ見えません）。')
+                return redirect(f'{reverse("family:staff_book_edit", args=[self.child.pk])}?date={self.day.isoformat()}')
+            book, delivered = services.save_book(self.facility, self.child, self.day, body, request.user, send=True, **photos)
+        except services.PhotoError as e:
+            return render(request, 'family/staff_book_edit.html',
+                          self.context(error=f'{e}（保存していません。写真を選び直してください）', draft=body), status=400)
         if delivered:
-            n, errors = services.notify_book(book, request.build_absolute_uri('/'))
             text = f'{self.child.full_name} さんの連絡帳を送信しました。'
-            if n:
-                text += f'保護者の LINE に知らせました（{n} 人）。'
-            elif errors:
-                text += f'LINE での知らせは送れませんでした（{errors[0]}）。保護者ページには出ています。'
-            else:
-                text += '公式 LINE につながっている保護者がいないので、LINE での知らせは送っていません。'
+            if services.line_ready(self.facility):
+                n, errors = services.notify_book(book, request.build_absolute_uri('/'))
+                if n:
+                    text += f'保護者の LINE に知らせました（{n} 人）。'
+                elif errors:
+                    text += f'LINE での知らせは送れませんでした（{errors[0]}）。保護者ページには出ています。'
+                else:
+                    text += '公式 LINE につながっている保護者がいないので、LINE での知らせは送っていません。'
             messages.success(request, text)
         else:
             messages.info(request, '内容が変わっていないので、送り直していません。')
@@ -979,7 +987,7 @@ class StaffNoticeEditView(StaffNoticeMixin, View):
         return {'notice': notice, 'v': values, 'picked': {c.pk for c in values['children']}, 'problems': problems or [],
                 'children': children, 'groups': NoticeGroup.objects.filter(facility=self.facility).prefetch_related('members'),
                 'title_max': Notice.TITLE_MAX, 'body_max': Notice.BODY_MAX, 'all_count': len(children),
-                'line_on': self.facility.use_line}
+                'line_on': services.line_ready(self.facility)}
 
     def get(self, request, pk=None):
         notice = self.notice_of(pk)
@@ -1019,7 +1027,7 @@ class StaffNoticeEditView(StaffNoticeMixin, View):
             return render(request, 'family/staff_notice_edit.html',
                           self.form_context(notice, values, ['配信先に、在籍中の子がいません。配信先を確かめてください。']), status=400)
         text = f'お知らせ「{notice.title}」を {n} 人ぶん送信しました。'
-        if request.POST.get('notify_line') == '1' and self.facility.use_line:
+        if request.POST.get('notify_line') == '1' and services.line_ready(self.facility):
             sent, errors = notices.notify(notice, request.build_absolute_uri('/'))
             if sent:
                 text += f'保護者の LINE に知らせました（{sent} 人）。'

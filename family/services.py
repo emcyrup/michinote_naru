@@ -8,7 +8,7 @@ from django.utils import timezone
 from beneficiaries.models import Guardian
 from schedules.models import ScheduledVisit
 
-from .models import ContactBook, FamilyAccess, FamilyMessage, ParentNote
+from .models import ContactBook, ContactBookPhoto, FamilyAccess, FamilyMessage, ParentNote
 
 # 公式 LINE でこの言葉を送ると、保護者ページのリンクを返す（画面下のメニューのボタンにも同じ言葉を割り当てる）
 MENU_WORDS = ('メニュー', 'めにゅー', 'ホーム', 'ほーむ', '保護者ページ', 'マイページ', 'アプリ', 'MENU', 'HOME')
@@ -203,16 +203,75 @@ def book_url(access, base, child, day):
     return f'{enter_url(access, base)}?to=book&c={child.pk}&date={day.isoformat()}'
 
 
-def save_book(facility, child, day, body, staff, send=False):
+BOOK_PHOTO_MAX = 3                       # 連絡帳 1 件に付けられる写真の数
+BOOK_PHOTO_BYTES = 12 * 1024 * 1024      # 1 枚の上限（画面で縮めてから送られてくるので、ふつうは 1MB に満たない）
+BOOK_PHOTO_SIDE = 1600                   # 保存する写真の長辺（px）
+
+
+class PhotoError(ValueError):
+    """連絡帳の写真を受け取れない（画像でない・多すぎる など）。文は画面にそのまま出す"""
+
+
+def line_ready(facility):
+    """公式 LINE で保護者に知らせられる事業所か（LINE連携がオンで、チャネルの設定が入っている）。LINE を使わない事業所では、LINE の案内を出さない"""
+    return bool(facility.use_line and facility.line_channel_access_token)
+
+
+def clean_photo(f):
+    """受け取った写真を JPEG に作り直す（向きを直す・長辺を縮める・撮影場所などの情報を落とす）。画像でなければ PhotoError"""
+    import io
+
+    from django.core.files.base import ContentFile
+    from PIL import Image, ImageOps
+    if f.size > BOOK_PHOTO_BYTES:
+        raise PhotoError(f'写真が大きすぎます（1 枚 {BOOK_PHOTO_BYTES // (1024 * 1024)} MB まで）。')
+    try:
+        f.seek(0)
+        im = Image.open(f)
+        im = ImageOps.exif_transpose(im)
+        if im.mode != 'RGB':
+            back = Image.new('RGB', im.size, (255, 255, 255))
+            rgba = im.convert('RGBA')
+            back.paste(rgba, mask=rgba.split()[3])
+            im = back
+        im.thumbnail((BOOK_PHOTO_SIDE, BOOK_PHOTO_SIDE))
+        out = io.BytesIO()
+        im.save(out, 'JPEG', quality=85)
+    except PhotoError:
+        raise
+    except Exception:  # noqa: BLE001 - 画像でない・壊れている・開けない種類
+        raise PhotoError('写真を読み込めませんでした。JPEG か PNG の写真を選んでください。')
+    return ContentFile(out.getvalue(), name='photo.jpg')
+
+
+def book_photos(book):
+    """連絡帳の写真（並び順）。book が None なら空"""
+    return list(book.photos.all()) if book else []
+
+
+def save_book(facility, child, day, body, staff, send=False, new_photos=(), delete_photos=()):
     """
     連絡帳（事業所より）を保存する。send=True で保護者に見えるようにする（送り直すと、保護者の確認は付け直しになる）。
-    返り値：(連絡帳, 今回の操作で新しく保護者に届いたか)
+    new_photos は足す写真（アップロードされたファイル）、delete_photos は消す写真の番号。合わせて BOOK_PHOTO_MAX 枚まで。
+    返り値：(連絡帳, 今回の操作で新しく保護者に届いたか)。写真を受け取れないときは PhotoError（何も保存しない）
     """
     body = (body or '').strip()[:ContactBook.BODY_MAX]
+    cleaned = [clean_photo(f) for f in new_photos]
+    gone = []
     with transaction.atomic():
         book, _ = ContactBook.objects.select_for_update().get_or_create(
             facility=facility, beneficiary=child, date=day)
-        changed = book.body != body
+        photos = list(book.photos.all())
+        drop = [p for p in photos if p.pk in {int(v) for v in delete_photos if str(v).isdigit()}]
+        if len(photos) - len(drop) + len(cleaned) > BOOK_PHOTO_MAX:
+            raise PhotoError(f'写真は {BOOK_PHOTO_MAX} 枚までです。')
+        for p in drop:
+            gone.append(p.image.name)
+            p.delete()
+        order = max([p.order for p in photos if p not in drop], default=-1) + 1
+        for i, content in enumerate(cleaned):
+            ContactBookPhoto.objects.create(facility=facility, book=book, image=content, order=order + i)
+        changed = book.body != body or bool(drop or cleaned)
         book.body = body
         book.updated_by = staff
         delivered = False
@@ -226,6 +285,12 @@ def save_book(facility, child, day, body, staff, send=False):
                 book.line_notified = False
                 delivered = True
         book.save()
+    from django.core.files.storage import default_storage
+    for name in gone:            # 表から消えたあとで、ファイルも消す
+        try:
+            default_storage.delete(name)
+        except Exception:  # noqa: BLE001
+            pass
     return book, delivered
 
 

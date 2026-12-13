@@ -55,3 +55,7 @@ def assessment_upload_to(instance, filename):
 
 def document_upload_to(instance, filename):
     return _name('beneficiary_documents', filename)
+
+
+def book_photo_upload_to(instance, filename):
+    return _name('contact_book_photos', filename)

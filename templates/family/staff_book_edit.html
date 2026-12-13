@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}連絡帳 {{ b.full_name }}（{{ day|date:'n月j日' }}） — {{ app_label|default:'業務支援' }}{% endblock %}
 {% block page_title %}連絡帳{% endblock %}
 {% block nav_family_book %}active{% endblock %}
@@ -32,6 +33,41 @@
   .bk-vp button { border: 1px solid #cfc8bb; background: #fff; border-radius: 999px; padding: 4px 14px; font-weight: 700; }
   .bk-vp button.on-yes { background: #e3f3e6; border-color: #1e6b33; color: #1e6b33; }
   .bk-vp button.on-no { background: #fde8e6; border-color: #b3261e; color: #b3261e; }
+  .bk-ph { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee9e0; }
+  .bk-ph-head { font-size: .82rem; font-weight: 700; color: #6b655c; margin-bottom: 6px; }
+  .bk-ph-head small { display: block; }
+  .bk-ph-head #bk-ph-count { display: inline; margin-left: 6px; }
+  .bk-ph-head small { font-weight: 400; color: #8a8378; }
+  .bk-ph-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .bk-ph-list:empty { display: none; }
+  .bk-ph-item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid #d8d2c6; background: #f4f1ea; display: block; }
+  .bk-ph-btns { display: grid; gap: 4px; margin-top: 4px; }
+  .bk-ph-btns button { border: 1px solid #cfc8bb; background: #fff; border-radius: 8px; padding: 6px 2px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+  .bk-ph-btns .bk-ph-edit { border-color: #4d7ba8; color: #23508f; }
+  .bk-ph-add { margin-top: 8px; border: 1px dashed #4d7ba8; background: #f5f9ff; color: #23508f; border-radius: 12px; padding: 10px 16px; font-weight: 700; width: 100%; }
+  .bk-ph-note { font-size: .82rem; color: #a33; margin-top: 4px; }
+  body.bk-ed-open { overflow: hidden; }
+  .bk-ed { position: fixed; inset: 0; z-index: 2000; background: #1d1f23; color: #fff; display: flex; flex-direction: column; }
+  .bk-ed[hidden] { display: none; }
+  .bk-ed-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
+  .bk-ed-top button { border: 0; border-radius: 999px; padding: 8px 18px; font-weight: 700; }
+  .bk-ed-top .cancel { background: #3a3d44; color: #fff; }
+  .bk-ed-top .ok { background: #4d8fe0; color: #fff; }
+  .bk-ed-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px; }
+  .bk-ed-stage canvas { touch-action: none; border-radius: 4px; background: #000; }
+  .bk-ed-hint { font-size: .8rem; color: #c9ccd3; padding: 6px 12px 0; min-height: 3.2em; }
+  .bk-ed-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 8px 12px 0; }
+  .bk-ed-tabs button, .bk-ed-tools button { border: 1px solid #555a63; background: #2b2e34; color: #fff; border-radius: 10px; padding: 9px 4px; font-weight: 700; font-size: .9rem; }
+  .bk-ed-tabs button.on { background: #fff; color: #1d1f23; border-color: #fff; }
+  .bk-ed-tools { padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); min-height: 118px; }
+  .bk-ed-stamps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .bk-ed-stamps canvas { max-width: 100%; height: auto; }
+  .bk-ed-stamps button { padding: 4px; display: flex; flex-direction: column; align-items: center; font-size: .72rem; font-weight: 400; }
+  .bk-ed-stamps button.on { border-color: #4d8fe0; background: #1f3350; box-shadow: 0 0 0 2px #4d8fe0 inset; }
+  .bk-ed-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: .85rem; }
+  .bk-ed-row input[type=range] { flex: 1 1 auto; }
+  .bk-ed-tools button[disabled] { opacity: .45; }
+  .bk-ed-tools .wide { width: 100%; background: #4d8fe0; border-color: #4d8fe0; }
 </style>
 {% endblock %}
 {% block content %}
@@ -59,7 +95,7 @@
 
   <div class="daylist-head">{{ request.user.facility.name }} より（保護者に送る文）</div>
   {% if error %}<div class="alert alert-danger py-2">{{ error }}</div>{% endif %}
-  <form method="post" class="bk-card" id="bk-form" data-ai-url="{% url 'family:staff_book_ai' b.pk %}" data-start="{% if draft or book.body %}free{% endif %}">
+  <form method="post" enctype="multipart/form-data" class="bk-card" id="bk-form" data-ai-url="{% url 'family:staff_book_ai' b.pk %}" data-start="{% if draft or book.body or photos %}free{% endif %}">
     {% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
     <div class="bk-modes" role="radiogroup" aria-label="書き方">
       {% if ai_ok %}
@@ -96,15 +132,57 @@
     <div class="mt-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="bk-copy"><i class="bi bi-clipboard-plus me-1"></i>日誌の「保護者向けメッセージ」を写す</button>
       <template id="bk-journal">{{ journal_text }}</template></div>
     {% endif %}
-    {% if not line_linked %}<div class="bk-meta mt-2"><i class="bi bi-info-circle"></i> この子の保護者は、まだ公式 LINE につながっていません。送信しても、保護者が保護者ページを開けるようになるまで読まれません。</div>{% endif %}
+    <div class="bk-ph" id="bk-ph" data-max="{{ photo_max }}">
+      <div class="bk-ph-head"><i class="bi bi-camera"></i> 写真<small id="bk-ph-count"></small><small>{{ photo_max }} 枚まで。入れたあとに「編集」で、切り取りとスタンプができます</small></div>
+      <div class="bk-ph-list" id="bk-ph-list">{% for p in photos %}<div class="bk-ph-item" data-id="{{ p.pk }}" data-url="{{ p.image.url }}"></div>{% endfor %}</div>
+      <button type="button" class="bk-ph-add" id="bk-ph-add"><i class="bi bi-plus-lg me-1"></i>写真を入れる</button>
+      <div class="bk-ph-note" id="bk-ph-note" role="status"></div>
+      <input type="file" id="bk-ph-pick" accept="image/*" multiple hidden form="bk-none" data-no-shrink>
+      <input type="file" name="photos" id="bk-ph-files" multiple hidden data-no-shrink>
+    </div>
+    {% if line_on and not line_linked %}<div class="bk-meta mt-2"><i class="bi bi-info-circle"></i> この子の保護者は、まだ公式 LINE につながっていません。送信しても、保護者が保護者ページを開けるようになるまで読まれません。</div>{% endif %}
     <div class="d-flex gap-2 justify-content-end flex-wrap mt-3">
       {% if not book or not book.is_sent %}<button type="submit" name="action" value="draft" class="btn btn-outline-secondary">下書き保存</button>{% endif %}
       <button type="submit" name="action" value="send" class="btn btn-primary px-4" id="bk-send"><i class="bi bi-send me-1"></i>{% if book and book.is_sent %}送り直す{% else %}送信{% endif %}</button>
     </div>
-    {% if book and book.is_sent %}<div class="bk-meta mt-2 text-end">送り直すと、保護者ページの文が差し替わり、保護者の確認は付け直しになります（LINE でもう一度知らせます）。</div>{% endif %}
+    {% if book and book.is_sent %}<div class="bk-meta mt-2 text-end">送り直すと、保護者ページの文が差し替わり、保護者の確認は付け直しになります{% if line_on %}（LINE でもう一度知らせます）{% endif %}。</div>{% endif %}
     </div>
   </form>
 </div>
+
+<div class="bk-ed" id="bk-ed" hidden role="dialog" aria-modal="true" aria-label="写真の編集">
+  <div class="bk-ed-top">
+    <button type="button" class="cancel" id="bk-ed-cancel">やめる</button>
+    <span class="fw-bold">写真の編集</span>
+    <button type="button" class="ok" id="bk-ed-ok">これで決定</button>
+  </div>
+  <div class="bk-ed-stage" id="bk-ed-stage"><canvas id="bk-ed-canvas"></canvas></div>
+  <div class="bk-ed-hint" id="bk-ed-hint"></div>
+  <div class="bk-ed-tabs">
+    <button type="button" data-mode="stamp"><i class="bi bi-emoji-smile me-1"></i>スタンプ</button>
+    <button type="button" data-mode="crop"><i class="bi bi-crop me-1"></i>切り取り</button>
+    <button type="button" id="bk-ed-reset"><i class="bi bi-arrow-counterclockwise me-1"></i>やり直す</button>
+  </div>
+  <div class="bk-ed-tools">
+    <div data-tools="stamp">
+      <div class="bk-ed-stamps">
+        <button type="button" data-stamp="smile"><canvas width="88" height="56"></canvas>にこにこ</button>
+        <button type="button" data-stamp="star"><canvas width="88" height="56"></canvas>ほし</button>
+        <button type="button" data-stamp="heart"><canvas width="88" height="56"></canvas>ハート</button>
+        <button type="button" data-stamp="box"><canvas width="88" height="56"></canvas>しかく</button>
+      </div>
+      <div class="bk-ed-row">
+        <label for="bk-ed-size" class="mb-0 flex-shrink-0">大きさ</label>
+        <input type="range" id="bk-ed-size" min="4" max="90" value="20" disabled>
+        <button type="button" id="bk-ed-rm" disabled><i class="bi bi-trash"></i> 消す</button>
+      </div>
+    </div>
+    <div data-tools="crop" hidden>
+      <button type="button" class="wide" id="bk-ed-cut"><i class="bi bi-crop me-1"></i>この範囲で切り取る</button>
+    </div>
+  </div>
+</div>
+<script src="{% static 'js/book-photos.js' %}?v=1"></script>
 <script>
 (function () {
   // 書き方（メモから AI／評価して AI／自由に）。選び直しても、できた文は残す
