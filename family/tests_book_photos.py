@@ -174,3 +174,66 @@ class NoLineWordsTests(Base):
         self.f.save(update_fields=['line_channel_access_token'])
         self.assertContains(self.sc.get(reverse('family:staff_notice_new')), 'notify_line')     # LINE を使う事業所には出る
         self.assertContains(self.sc.get(self.book_url), 'LINE でもう一度')
+
+
+class BookEditingTests(Base):
+    """連絡帳を 2 人で開いたとき：編集中の印（開くときの確認は画面の側）と、あとから保存した人の上書きの防止"""
+
+    def setUp(self):
+        super().setUp()
+        from accounts.models import StaffAccount
+        self.today = timezone.localdate()
+        self.a = self.client_class()
+        self.a.force_login(self.staff)
+        self.other_staff = StaffAccount.objects.create_user('fam_b', password='pw12345678', facility=self.f,
+                                                            role=StaffAccount.ROLE_ADMIN, display_name='見本 職員B')
+        self.b = self.client_class()
+        self.b.force_login(self.other_staff)
+        self.url = reverse('family:staff_book_edit', args=[self.jiro.pk])
+        from config import concurrency
+        self.kind = concurrency.book_kind(self.today)
+        self.editing = reverse('facilities:editing')
+
+    def post(self, client, body, version, **extra):
+        return client.post(self.url, {'date': self.today.isoformat(), 'body': body, 'action': 'draft', 'version': version, **extra})
+
+    def test_form_has_marks(self):
+        html = self.a.get(f'{self.url}?date={self.today.isoformat()}').content.decode()
+        self.assertIn(f'data-concurrency="{self.kind}:{self.jiro.pk}"', html)
+        self.assertIn('data-concurrency-ask', html)
+        self.assertIn('name="version" value=""', html)
+
+    def test_others_editing(self):
+        res = self.a.get(self.editing, {'kind': self.kind, 'id': self.jiro.pk})
+        self.assertEqual(res.json()['others'], [])
+        self.b.post(self.editing, {'action': 'touch', 'kind': self.kind, 'id': self.jiro.pk})
+        others = self.a.get(self.editing, {'kind': self.kind, 'id': self.jiro.pk}).json()['others']
+        self.assertEqual([o['name'] for o in others], ['見本 職員B'])
+        # 別の日・別の子は別のもの
+        other_day = self.kind[:-1] + ('1' if self.kind[-1] != '1' else '2')
+        self.assertEqual(self.a.get(self.editing, {'kind': other_day, 'id': self.jiro.pk}).json()['others'], [])
+        self.assertEqual(self.a.get(self.editing, {'kind': self.kind, 'id': self.taro.pk}).json()['others'], [])
+        self.b.post(self.editing, {'action': 'release', 'kind': self.kind, 'id': self.jiro.pk})
+        self.assertEqual(self.a.get(self.editing, {'kind': self.kind, 'id': self.jiro.pk}).json()['others'], [])
+
+    def test_bad_or_other_facility(self):
+        self.assertEqual(self.a.get(self.editing, {'kind': 'book-20261399', 'id': self.jiro.pk}).status_code, 404)
+        from beneficiaries.models import Beneficiary
+        kid = Beneficiary.objects.create(facility=self.other, last_name='よそ', first_name='の子', date_of_birth='2016-05-01')
+        self.assertEqual(self.a.get(self.editing, {'kind': self.kind, 'id': kid.pk}).status_code, 404)
+
+    def test_later_save_is_stopped(self):
+        # 2 人とも、まだ連絡帳が無いときに開いた（版は空）
+        self.assertEqual(self.post(self.a, 'Aさんの文', '').status_code, 302)
+        res = self.post(self.b, 'Bさんの文', '')
+        self.assertContains(res, 'ほかの職員がこの連絡帳を保存しました', status_code=409)
+        self.assertContains(res, 'Bさんの文', status_code=409)                  # 書いた文は残る
+        self.assertEqual(ContactBook.objects.get().body, 'Aさんの文')
+        # 版は、表示している版の値で確かめられる
+        token = self.a.get(self.editing, {'kind': self.kind, 'id': self.jiro.pk}).json()['version']
+        self.assertTrue(token)
+        self.assertEqual(self.post(self.b, 'Bさんの文', token).status_code, 302)
+        self.assertEqual(ContactBook.objects.get().body, 'Bさんの文')
+        # 「上書きする」を選んだとき
+        self.assertEqual(self.post(self.a, 'Aさんが上書き', '', force_save='1').status_code, 302)
+        self.assertEqual(ContactBook.objects.get().body, 'Aさんが上書き')

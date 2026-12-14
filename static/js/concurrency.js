@@ -4,6 +4,8 @@
  *    同じものを開いている他の職員がいればフォームの先頭に表示する
  *  - 保存の直前にサーバーの版を確かめ、開いたあとに他の職員が保存していれば確認する
  *  - data-concurrency-lazy を付けたフォームは、入力を始めたときから「編集中」を知らせる
+ *  - data-concurrency-ask を付けたフォームは、開いたときにほかの職員が編集中なら
+ *    「○○さんが編集中です。続けて編集しますか？」と聞く（いいえ → data-concurrency-back の画面へ戻る）
  */
 (function () {
   var URL = document.body.getAttribute('data-editing-url');
@@ -89,7 +91,9 @@
   function init() {
     document.querySelectorAll('form[data-concurrency]').forEach(function (form) {
       var modal = form.closest('.modal');
-      if (form.hasAttribute('data-concurrency-lazy')) {
+      if (form.hasAttribute('data-concurrency-ask')) {
+        askThenWatch(form);
+      } else if (form.hasAttribute('data-concurrency-lazy')) {
         // 一覧に並んだ編集フォームなど：開いただけでは「編集中」にせず、入力を始めたときから知らせる
         var start = function () { watch(form); form.removeEventListener('focusin', start); form.removeEventListener('input', start); };
         form.addEventListener('focusin', start);
@@ -114,6 +118,51 @@
     window.addEventListener('pagehide', function () {
       document.querySelectorAll('form[data-concurrency]').forEach(function (f) { unwatch(f, true); });
     });
+  }
+  // 開いたときの確認（はい／いいえ）。画面の部品は文字として入れる（職員の表示名に記号が入っていても解釈させない）
+  function askOpen(form, others) {
+    return new Promise(function (resolve) {
+      var back = document.createElement('div');
+      back.className = 'editing-ask';
+      back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true');
+      var box = document.createElement('div'); box.className = 'editing-ask-box';
+      var icon = document.createElement('div'); icon.className = 'editing-ask-icon';
+      icon.innerHTML = '<i class="bi bi-people-fill"></i>';
+      var msg = document.createElement('div'); msg.className = 'editing-ask-msg';
+      var names = others.map(function (o) { return o.name + ' さん（' + o.since + ' から）'; }).join('、');
+      msg.appendChild(document.createTextNode('ほかのユーザーが編集中です。'));
+      var who = document.createElement('div'); who.className = 'editing-ask-who'; who.textContent = names;
+      var q = document.createElement('div'); q.className = 'editing-ask-q'; q.textContent = '続けて編集しますか？';
+      var note = document.createElement('div'); note.className = 'editing-ask-note';
+      note.textContent = '続けると、同じ連絡帳を 2 人で書くことになります。あとから保存する人には、上書きしてよいかの確認が出ます。';
+      if (!form.hasAttribute('data-concurrency-back')) note.textContent = '続けると、同じ画面を 2 人で編集することになります。あとから保存する人には、上書きしてよいかの確認が出ます。';
+      var btns = document.createElement('div'); btns.className = 'editing-ask-btns';
+      var no = document.createElement('button'); no.type = 'button'; no.className = 'btn btn-outline-secondary'; no.textContent = 'いいえ';
+      var yes = document.createElement('button'); yes.type = 'button'; yes.className = 'btn btn-primary'; yes.textContent = 'はい';
+      btns.appendChild(no); btns.appendChild(yes);
+      [icon, msg, who, q, note, btns].forEach(function (el) { box.appendChild(el); });
+      back.appendChild(box); document.body.appendChild(back);
+      document.body.classList.add('editing-ask-open');
+      yes.focus();
+      function done(v) { back.remove(); document.body.classList.remove('editing-ask-open'); resolve(v); }
+      yes.addEventListener('click', function () { done(true); });
+      no.addEventListener('click', function () { done(false); });
+    });
+  }
+  function askThenWatch(form) {
+    var t = target(form);
+    if (!t) return;
+    fetch(URL + '?kind=' + encodeURIComponent(t.kind) + '&id=' + encodeURIComponent(t.id), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.others || !d.others.length) { watch(form); return; }
+        askOpen(form, d.others).then(function (go) {
+          if (go) { watch(form); return; }
+          var to = form.getAttribute('data-concurrency-back');
+          if (to) location.href = to; else history.back();
+        });
+      })
+      .catch(function () { watch(form); });
   }
   window.Concurrency = { check: check, watch: watch, unwatch: unwatch };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

@@ -1712,6 +1712,17 @@ body.theme-stylish .pref-preview, body.mode-dark .pref-preview, html.prefers-dar
 body.theme-stylish .btn-outline-secondary:disabled, body.mode-dark .btn-outline-secondary:disabled, html.prefers-dark body.mode-auto .btn-outline-secondary:disabled { color: var(--ink-soft); border-color: var(--line); }
 
 /* 同時編集：他の職員が編集中の表示・競合の案内 */
+/* 開いたときの「ほかのユーザーが編集中です。続けて編集しますか？」（static/js/concurrency.js の data-concurrency-ask） */
+body.editing-ask-open { overflow: hidden; }
+.editing-ask { position: fixed; inset: 0; z-index: 2100; background: rgba(20, 22, 26, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.editing-ask-box { background: #fff; border-radius: 16px; max-width: 360px; width: 100%; padding: 22px 20px 18px; text-align: center; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.editing-ask-icon { font-size: 1.8rem; color: #b07a00; line-height: 1; margin-bottom: 8px; }
+.editing-ask-msg { font-weight: 700; font-size: 1.05rem; }
+.editing-ask-who { color: #6b655c; font-size: .9rem; margin-top: 4px; }
+.editing-ask-q { font-weight: 700; font-size: 1.05rem; margin-top: 12px; }
+.editing-ask-note { color: #8a8378; font-size: .78rem; margin-top: 8px; text-align: left; }
+.editing-ask-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.editing-ask-btns .btn { padding: 10px 0; font-weight: 700; border-radius: 999px; }
 .editing-banner { background: #fff4d6; border: 1px solid #f0c66a; color: #6b4d00; border-radius: 8px; padding: 8px 12px; font-size: 0.88rem; margin-bottom: 10px; }
 .conflict-box { background: #fde8e8; border: 1px solid #e9a3a3; color: #7a1f1f; border-radius: 8px; padding: 10px 12px; font-size: 0.9rem; margin-bottom: 12px; }
 

@@ -105,8 +105,31 @@ def pop_unsaved(request, kind, pk):
     return data
 
 
+BOOK_PREFIX = 'book-'      # 連絡帳（1 人 1 日）。種類は 'book-YYYYMMDD'、ID は子どもの番号（連絡帳はまだ無いこともあるので）
+
+
+def book_kind(day):
+    return f'{BOOK_PREFIX}{day:%Y%m%d}'
+
+
+def _resolve_book(kind, pk, facility):
+    """連絡帳の書く画面：その子のその日の連絡帳の版（まだ無ければ版は空）。pk は子どもの番号"""
+    from types import SimpleNamespace
+    try:
+        day = datetime.datetime.strptime(kind[len(BOOK_PREFIX):], '%Y%m%d').date()
+        pk = int(pk)
+    except (TypeError, ValueError):
+        return None
+    if not apps.get_model('beneficiaries.Beneficiary').objects.filter(pk=pk, facility=facility.pk).exists():
+        return None
+    book = apps.get_model('family.ContactBook').objects.filter(beneficiary_id=pk, date=day, facility=facility.pk).first()
+    return SimpleNamespace(pk=pk, updated_at=book.updated_at if book else None)
+
+
 def resolve(kind, pk, facility):
     """種類と ID から、その事業所のオブジェクトを返す（無ければ None）"""
+    if facility is not None and str(kind or '').startswith(BOOK_PREFIX):
+        return _resolve_book(kind, pk, facility)
     if kind not in KINDS or facility is None:
         return None
     label, lookup = KINDS[kind]

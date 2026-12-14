@@ -23,7 +23,7 @@
   <link rel="stylesheet"
         href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
   <!-- カスタムCSS（みちのーとデザインシステム） -->
-  <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261015b">
+  <link rel="stylesheet" href="{% static 'css/base.css' %}?v=20261214">
   {% if user.is_authenticated %}
   <style>
     :root { --font-body: {{ user.prefs.font_stack|safe }}; }
@@ -618,7 +618,7 @@
 <!-- HTMX（ページ遷移なしの部分更新用） -->
 <script src="https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js" integrity="sha384-ujb1lZYygJmzgSwoxRggbCHcjc0rB2XoQrxeTUQyRjrOnlCoYta87iKBWq3EsdM2" crossorigin="anonymous"></script>
 
-{% if user.is_authenticated %}<script src="{% static 'js/concurrency.js' %}?v=1"></script>
+{% if user.is_authenticated %}<script src="{% static 'js/concurrency.js' %}?v=2"></script>
 <script src="{% static 'js/dropzone.js' %}?v=1"></script>
 <script src="{% static 'js/shrink-image.js' %}?v=1"></script>
 <script>window.VOICE_INPUT_SERVER = {% if speech_server %}{url: '{% url 'ai_assist:transcribe' %}', diarization: {{ speech_diarization|yesno:'true,false' }}}{% else %}null{% endif %};</script>

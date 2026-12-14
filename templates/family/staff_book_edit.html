@@ -94,9 +94,10 @@
   {% endfor %}
 
   <div class="daylist-head">{{ request.user.facility.name }} より（保護者に送る文）</div>
-  {% if error %}<div class="alert alert-danger py-2">{{ error }}</div>{% endif %}
-  <form method="post" enctype="multipart/form-data" class="bk-card" id="bk-form" data-ai-url="{% url 'family:staff_book_ai' b.pk %}" data-start="{% if draft or book.body or photos %}free{% endif %}">
-    {% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+  {% if error %}<div class="alert alert-danger py-2">{{ error }}{% if conflict %} <a href="?date={{ day|date:'Y-m-d' }}" class="alert-link">開き直す</a>{% endif %}</div>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="bk-card" id="bk-form"
+        data-concurrency="{{ edit_kind }}:{{ b.pk }}" data-concurrency-ask data-concurrency-back="{% url 'family:staff_book' %}?date={{ day|date:'Y-m-d' }}" data-ai-url="{% url 'family:staff_book_ai' b.pk %}" data-start="{% if draft or book.body or photos %}free{% endif %}">
+    {% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><input type="hidden" name="version" value="{{ version }}">
     <div class="bk-modes" role="radiogroup" aria-label="書き方">
       {% if ai_ok %}
       <label><input type="radio" name="mode" value="memo" form="bk-none"> <span>メモ書きから文章作成 <span class="ai">AI</span><small>単語やメモを書くと、AI が保護者に送る文にします</small></span></label>
