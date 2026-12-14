@@ -30,7 +30,7 @@
   .fm-hist li { background: #fff; border: 1px solid #e6e1d8; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
   .fm-hist li:last-child { margin-bottom: 0; }
   .fm-hist .d { font-weight: 700; }
-  .fm-hist .b { white-space: pre-wrap; font-size: .92rem; margin-top: 2px; }
+  .fm-hist .b { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .92rem; margin-top: 2px; }
   .fm-month { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; margin-bottom: 10px; }
   .fm-month > summary { list-style: none; cursor: pointer; padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 1rem; }
   .fm-month > summary::-webkit-details-marker { display: none; }
@@ -46,13 +46,18 @@
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>{% if is_absence %}欠席連絡{% else %}その他の連絡{% endif %}</div>
 
-{% if flash %}
+{% if done %}
+{% if made %}
 <div class="alert alert-success">
-  {% if flash.made %}<div><i class="bi bi-check-circle-fill me-1"></i>{% for d in flash.made %}{{ d|date:'n月j日' }}{% if not forloop.last %}・{% endif %}{% endfor %} の連絡を送りました。</div>{% endif %}
-  {% if flash.skipped %}<div class="small mt-1">{% for d in flash.skipped %}{{ d|date:'n月j日' }}{% if not forloop.last %}・{% endif %}{% endfor %} は、すでに欠席の連絡をいただいています。</div>{% endif %}
-  <div class="small mt-1">{{ facility.name }} の職員が確認すると、下の一覧に「確認済み」と出ます。</div>
+  <div class="fw-bold mb-2"><i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>下記の連絡を送りました。</div>
+  {% include 'familyapp/_contact_items.html' with items=made %}
 </div>
 {% endif %}
+{% if skipped %}
+<div class="alert alert-warning">{% for d in skipped %}{{ d|date:'n月j日' }}{% if not forloop.last %}・{% endif %}{% endfor %} は、すでに欠席の連絡をいただいています。</div>
+{% endif %}
+<a class="fm-btn text-center text-decoration-none" href="{{ form_url }}">追加で連絡する</a>
+{% else %}
 {% if errors %}<div class="alert alert-danger">{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
 
 <form method="post" id="fm-form" class="fm-card mb-3" novalidate>
@@ -104,16 +109,7 @@
     <span class="fm-month-meta"><span>{{ g.items|length }} 件</span><i class="bi bi-chevron-right fm-month-chev" aria-hidden="true"></i></span>
   </summary>
   <div class="fm-month-body">
-    <ul class="fm-hist">
-      {% for m in g.items %}
-      <li>
-        <span class="fm-state {% if m.is_confirmed %}ok{% endif %}">{% if m.is_confirmed %}<i class="bi bi-check-circle-fill"></i> 確認済み{% else %}未確認{% endif %}</span>
-        <div class="d">{{ m.target_date|date:'n月j日（D）' }}{% if m.is_absence %}・{{ m.get_reason_display }}{% endif %}</div>
-        {% if m.body %}<div class="b">{{ m.body }}</div>{% endif %}
-        <div class="small text-muted">{{ m.created_at|date:'n/j H:i' }} に送信{% if m.sender_name %}（{{ m.sender_name }}）{% endif %}</div>
-      </li>
-      {% endfor %}
-    </ul>
+    {% include 'familyapp/_contact_items.html' with items=g.items %}
   </div>
 </details>
 {% endfor %}
@@ -185,4 +181,5 @@
   {% if errors and form.dates %}step(2);{% endif %}
 })();
 </script>
+{% endif %}
 {% endblock %}

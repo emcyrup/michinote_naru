@@ -12,6 +12,14 @@
     if (send) send.disabled = k === 0;
   }
   boxes.forEach(function (b) { b.addEventListener('change', refresh); });
+  var regular = document.getElementById('cal-regular');
+  if (regular) {
+    var dates = new Set(regular.dataset.dates.split(','));
+    regular.addEventListener('click', function () {
+      boxes.forEach(function (b) { if (dates.has(b.value)) b.checked = true; });
+      refresh();
+    });
+  }
   form.addEventListener('submit', function () { if (send) send.disabled = true; });
   refresh();
 })();

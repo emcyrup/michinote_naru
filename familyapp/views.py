@@ -32,7 +32,7 @@ ICONS = [
     {'key': 'oshirase', 'label': 'お知らせ', 'icon': 'bi-envelope', 'url': 'familyapp:notice'},
     {'key': 'absence', 'label': '欠席連絡', 'icon': '', 'text': '欠', 'url': 'familyapp:absence'},
     {'key': 'message', 'label': 'その他の連絡', 'icon': 'bi-telephone', 'url': 'familyapp:message'},
-    {'key': 'request', 'label': '利用日申請', 'icon': 'bi-calendar3', 'url': 'familyapp:calendar'},
+    {'key': 'request', 'label': '活動予定\n利用日申請', 'icon': 'bi-calendar3', 'url': 'familyapp:calendar'},
     {'key': 'jisseki', 'label': '実績記録票', 'icon': 'bi-clipboard-check', 'url': 'familyapp:record'},
     {'key': 'plan', 'label': '個別支援計画', 'icon': 'bi-file-earmark-text', 'url': 'familyapp:plan'},
 ]
@@ -395,7 +395,10 @@ class ContactFormView(FamilyView):
     """日にちを選ぶ（きょう／カレンダーから複数）→ 内容 → 送信。下に、これまでに送った連絡と職員の確認の状態"""
     kind = FamilyMessage.KIND_OTHER
     template_name = 'familyapp/contact_form.html'
-    FLASH = 'family_flash'
+
+    @property
+    def flash_key(self):
+        return f'family_contact_{self.account.pk}_{self.child.pk}_{self.kind}'
 
     def context(self, **extra):
         first, last = services.date_range()
@@ -415,10 +418,16 @@ class ContactFormView(FamilyView):
                 'sent': sent, 'sent_months': sent_months, **extra}
 
     def get(self, request):
-        flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None
+        flash = request.session.pop(self.flash_key, None) if request.GET.get('done') == '1' else None
         if flash:
-            flash = {k: [datetime.date.fromisoformat(v) for v in vs] for k, vs in flash.items()}
-        return self.page(self.template_name, **self.context(flash=flash))
+            # 同じ日の別の連絡が混ざらないよう、今回作った分だけを表示する。
+            made = FamilyMessage.objects.filter(
+                facility=self.facility, beneficiary=self.child, account=self.account,
+                kind=self.kind, pk__in=flash['ids']).order_by('target_date')
+            skipped = [datetime.date.fromisoformat(d) for d in flash['skipped']]
+            return self.page(self.template_name, is_absence=self.kind == FamilyMessage.KIND_ABSENCE,
+                             done=True, made=made, skipped=skipped, form_url=request.path)
+        return self.page(self.template_name, **self.context())
 
     def post(self, request):
         p = request.POST
@@ -439,8 +448,8 @@ class ContactFormView(FamilyView):
             return self.page(self.template_name, status=400, **self.context(
                 errors=errors, form={'dates': [d.isoformat() for d in dates], 'reason': reason, 'body': body}))
         made, skipped = services.create_messages(self.facility, self.child, self.guardian, self.kind, dates, reason=reason, body=body)
-        request.session[self.FLASH] = {'made': [m.target_date.isoformat() for m in made],
-                                       'skipped': [d.isoformat() for d in skipped]}
+        request.session[self.flash_key] = {'ids': [m.pk for m in made],
+                                           'skipped': [d.isoformat() for d in skipped]}
         return redirect(request.path + '?done=1')
 
 
@@ -454,26 +463,33 @@ class MessageView(ContactFormView):
 
 # ---------------------------------------------------------------- 予定のカレンダーと利用日申請
 class CalendarView(FamilyView):
-    """職員の『予定』と同じカレンダー（見るだけ）。「利用日を申請する」で日にちを選んで送る（承認なしで来所予定になる）"""
+    """活動予定は今月、利用日申請は来月から。申請タブで一括選択を開ける。"""
     FLASH = 'family_flash_request'
 
     def get(self, request):
         window = request_window()
         ym_param = (request.GET.get('ym') or '').strip()
-        # 月の指定が無いときは、申請する来月を最初に開く（2026-12 成の要望）
-        year, month = yotei.parse_ym(ym_param) if ym_param else (window[0].year, window[0].month)
         applying = request.GET.get('apply') == '1'
+        request_tab = applying or request.GET.get('tab') == 'request' or request.GET.get('done') == '1'
+        default_month = window[0] if request_tab else timezone.localdate()
+        year, month = yotei.parse_ym(ym_param) if ym_param else (default_month.year, default_month.month)
         view = yotei.month_view(self.facility, year, month, child=self.child, window=window if applying else None)
+        weekdays = yotei.regular_weekdays(self.child) if applying else set()
+        pickable = [c for week in view['weeks'] for c in week if c.get('can_pick')]
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None
         if flash:
             flash = {k: [datetime.date.fromisoformat(v) for v in vs] for k, vs in flash.items()}
-        return self.page('familyapp/calendar.html', **view, cal_apply=applying,
-                         cal_day_base=reverse('familyapp:calendar') + 'day/', cal_query='&apply=1' if applying else '',
+        return self.page('familyapp/calendar.html', **view, cal_apply=applying, request_tab=request_tab,
+                         cal_day_base=reverse('familyapp:calendar') + 'day/',
+                         cal_day_query='?tab=request' if request_tab else '?tab=activity',
+                         cal_query='&apply=1' if applying else ('&tab=request' if request_tab else ''),
                          window=window, flash=flash,
                          error='日にちを選んでから送信してください。' if request.GET.get('err') == '1' else '',
-                         can_pick_any=any(c.get('can_pick') for w in view['weeks'] for c in w),
+                         can_pick_any=bool(pickable),
+                         weekday_label='、'.join(WEEK_JP[i] for i in sorted(weekdays)),
+                         regular_dates=[c['iso'] for c in pickable if c['date'].weekday() in weekdays],
                          request_due=request_due(self.facility, self.child),
-                         # 「利用日を申請する」で開く月：締め切りを過ぎた月を見ているときは、申請できる最初の月へ
+                         # 締め切りを過ぎた月を見ているときは、申請できる最初の月へ
                          apply_ym=max(view['ym'], f'{window[0].year}-{window[0].month:02d}'))
 
     def post(self, request):
@@ -524,10 +540,11 @@ class CalendarDayView(FamilyView):
         closed = bool(info['event'] and info['event'].is_closed)
         free = not info['use'] and not info['absent'] and not info.get('off')
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None
+        request_tab = request.GET.get('tab') != 'activity'
         return self.page('familyapp/calendar_day.html', **info, ym=f'{day.year}-{day.month:02d}', flash=flash,
-                         can_apply=open_ and free and not closed,
+                         request_tab=request_tab, can_apply=request_tab and open_ and free and not closed,
                          # 締め切りを過ぎた、この先の日（きょうから、申請できる最初の日の前まで）
-                         past_due=free and not closed and timezone.localdate() <= day < window[0])
+                         past_due=request_tab and free and not closed and timezone.localdate() <= day < window[0])
 
     def post(self, request, day):
         day = self.get_day(day)

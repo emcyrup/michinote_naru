@@ -1,8 +1,22 @@
 {% extends 'familyapp/base.html' %}
-{% block title %}利用日申請 — {{ year }}年{{ month }}月{% endblock %}
-{% block extra_css %}{% include 'family/_cal_style.html' %}{% endblock %}
+{% block title %}{% if request_tab %}利用日申請{% else %}活動予定{% endif %} — {{ year }}年{{ month }}月{% endblock %}
+{% block extra_css %}
+{% include 'family/_cal_style.html' %}
+<style>
+  .cal-tabs { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .cal-back { display: grid; place-items: center; width: 36px; height: 46px; color: #6b6257; font-size: 1.3rem; }
+  .cal-tab { flex: 1; background: #fff; color: #354b60; border: 1px solid #c6d2dd; border-radius: 14px; min-height: 46px; display: grid; place-items: center; text-decoration: none; font-weight: 700; }
+  .cal-tab[aria-current] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #cal-regular { background: #fff; color: #254f74; border: 1px solid var(--brand); padding: 11px; font-size: 1rem; }
+  .cal.is-apply .cal-cell.is-on .cal-hol { color: #fff; }
+</style>
+{% endblock %}
 {% block content %}
-<div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>{% if cal_apply %}利用日を一括申請する{% else %}利用日申請{% endif %}</div>
+<nav class="cal-tabs" aria-label="活動予定と利用日申請">
+  <a class="cal-back" href="{% url 'familyapp:home' %}" aria-label="ホームへもどる"><i class="bi bi-chevron-left"></i></a>
+  <a class="cal-tab" href="{% url 'familyapp:calendar' %}"{% if not request_tab %} aria-current="page"{% endif %}>活動予定</a>
+  <a class="cal-tab" href="?tab=request"{% if request_tab %} aria-current="page"{% endif %}>利用日申請</a>
+</nav>
 
 {% if flash %}
   {% if flash.made %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ child.full_name }} さんの利用日を申請しました：{% for d in flash.made %}{{ d|date:'j日(D)' }}{% if not forloop.last %}、{% endif %}{% endfor %}</div>{% endif %}
@@ -17,7 +31,10 @@
 {% if cal_apply %}
 <form method="post" id="cal-form">
   {% csrf_token %}<input type="hidden" name="ym" value="{{ ym }}">
-  <div class="fm-meta mb-2" style="font-size:.9rem;color:#444;">{{ child.full_name }} さんが利用したい日を押して、色を変えてください。</div>
+  <div class="mb-2">利用したい日を選択してください。</div>
+  {% if weekday_label %}
+  <button type="button" class="fm-btn mb-2" id="cal-regular" data-dates="{{ regular_dates|join:',' }}" {% if not regular_dates %}disabled{% endif %}>{{ weekday_label }}を一括で選択する</button>
+  {% endif %}
   {% include 'family/_cal_grid.html' %}
   <div class="cal-legend">
     <span><i style="background:var(--brand);"></i>選んだ日</span>
@@ -27,8 +44,8 @@
   {% if not can_pick_any %}<div class="fm-meta mt-2 text-center">この月には、申請できる日がありません（{{ window.0|date:'n月j日' }}〜{{ window.1|date:'n月j日' }} の日を申請できます）。</div>{% endif %}
   <div class="cal-send">
     <div class="cal-send-row">
-      <span class="n" id="cal-n">日にちを押して選んでください</span>
-      <a href="?ym={{ ym }}" class="btn btn-outline-secondary">やめる</a>
+      <span class="n" id="cal-n" aria-live="polite">日にちを押して選んでください</span>
+      <a href="?ym={{ ym }}&amp;tab=request" class="btn btn-outline-secondary">やめる</a>
     </div>
     <button type="submit" class="fm-btn mt-2" id="cal-send-btn">送信</button>
   </div>
@@ -40,9 +57,10 @@
 <div class="cal-legend">
   <span><span class="cal-mark is-use">利用</span> {{ child.full_name }} さんの利用予定</span>
   <span><span class="cal-mark is-pers">都合欠</span> 都合欠で連絡した日</span>
-  <span><i class="bi bi-info-circle-fill" style="border:0;width:auto;height:auto;color:#8a8378;"></i>日付を押すと詳しい内容・1 日ずつの申請</span>
+  <span><i class="bi bi-info-circle-fill" style="border:0;width:auto;height:auto;color:#8a8378;"></i>日付を押すと詳しい内容{% if request_tab %}・1 日ずつの申請{% endif %}</span>
 </div>
+{% if request_tab %}
 <a href="?ym={{ apply_ym }}&apply=1" class="fm-btn mt-3 text-center text-decoration-none" id="cal-apply-btn"><i class="bi bi-calendar-plus me-1"></i>利用日を一括申請する</a>
-
+{% endif %}
 {% endif %}
 {% endblock %}

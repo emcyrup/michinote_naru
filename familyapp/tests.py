@@ -166,6 +166,17 @@ class ScreenTests(FamilyAppTestCase):
         self.assertNotContains(self.client.get(reverse('familyapp:home')), 'よそ 次郎')
 
     # ---- 連絡帳（成より）
+    def test_book_switches_day_and_month_separately(self):
+        for page in ('book_from', 'book_to'):
+            r = self.client.get(reverse('familyapp:' + page) + '?date=2024-02-29')
+            self.assertContains(r, 'id="bk-pick-month"')
+            self.assertContains(r, 'id="bk-cal-toggle"')
+            self.assertContains(r, '2024/02/29')
+            self.assertContains(r, '?date=2024-02-28')
+            self.assertContains(r, '?date=2024-03-01')
+            self.assertContains(r, 'id="bk-picker"')
+            self.assertNotContains(r, 'bk-cal-ic')
+
     def test_book_from_shows_only_sent_and_mark_read(self):
         book, _ = services.save_book(self.f, self.taro, self.today, 'きょうは公園で遊びました。', self.staff, send=True)
         services.save_book(self.f, self.taro, self.today - datetime.timedelta(days=1), '下書きの文', self.staff, send=False)
@@ -234,15 +245,55 @@ class ScreenTests(FamilyAppTestCase):
         visit.refresh_from_db()
         self.assertNotEqual(visit.status, ScheduledVisit.STATUS_ABSENT)      # 職員が確認するまでは変わらない
         r = self.client.get(url + '?done=1')
-        self.assertContains(r, 'の連絡を送りました')
+        self.assertContains(r, '下記の連絡を送りました。')
+        self.assertContains(r, '熱があります', count=2)
+        self.assertContains(r, '病欠', count=2)
+        self.assertEqual(list(r.context['made']), list(rows))
+        self.assertContains(r, f'href="{url}">追加で連絡する')
+        self.assertNotContains(r, 'id="fm-form"')
+        self.assertNotContains(r, 'これまでに送った連絡')
         self.assertContains(r, '未確認')
         # 同じ日をもう一度送っても増えない
-        self.client.post(url, {'dates': [day.isoformat()], 'reason': 'personal'})
+        r = self.client.post(url, {'dates': [day.isoformat()], 'reason': 'personal'}, follow=True)
+        self.assertContains(r, 'すでに欠席の連絡をいただいています')
+        self.assertNotContains(r, '送りました')
+        self.assertNotContains(r, '熱があります')
         self.assertEqual(FamilyMessage.objects.count(), 2)
         services.confirm_message(rows[1], self.staff)
         visit.refresh_from_db()
         self.assertEqual(visit.status, ScheduledVisit.STATUS_ABSENT)
         self.assertContains(self.client.get(url), '確認済み')
+
+    def test_absence_receipt_separates_skipped_days(self):
+        url = reverse('familyapp:absence')
+        self.client.post(url, {'use_today': '1', 'reason': 'sick', 'body': '先の連絡'}, follow=True)
+        tomorrow = self.today + datetime.timedelta(days=1)
+        r = self.client.post(url, {'use_today': '1', 'dates': [tomorrow.isoformat()], 'reason': 'personal'}, follow=True)
+        self.assertEqual([m.target_date for m in r.context['made']], [tomorrow])
+        self.assertEqual(r.context['skipped'], [self.today])
+        self.assertContains(r, '都合欠')
+        self.assertNotContains(r, '先の連絡')
+
+    def test_message_receipt_only_shows_this_submission_for_current_child_and_kind(self):
+        url = reverse('familyapp:message')
+        self.client.post(url, {'use_today': '1', 'body': '同じ日の前の連絡'}, follow=True)
+        response = self.client.post(url, {'use_today': '1', 'body': '16:45自宅送り'})
+        self.assertNotContains(self.client.get(reverse('familyapp:absence') + '?done=1'), '16:45自宅送り')
+        self.pick(self.hana)
+        self.assertNotContains(self.client.get(response.url), '16:45自宅送り')
+        self.pick(self.taro)
+        r = self.client.get(response.url)
+        self.assertContains(r, '下記の連絡を送りました。')
+        self.assertContains(r, '16:45自宅送り', count=1)
+        self.assertContains(r, 'に送信（見本 母')
+        self.assertContains(r, f'href="{url}">追加で連絡する')
+        for text in ('同じ日の前の連絡', '職員が確認すると', 'id="fm-form"', 'これまでに送った連絡', '<details'):
+            self.assertNotContains(r, text)
+        r = self.client.get(url)
+        self.assertContains(r, 'id="fm-step1"')
+        self.assertContains(r, '同じ日の前の連絡')
+        self.assertContains(r, 'これまでに送った連絡')
+        self.assertNotContains(r, '追加で連絡する')
 
     def test_other_message_and_only_this_childs_history(self):
         url = reverse('familyapp:message')
@@ -421,7 +472,7 @@ class ScreenTests(FamilyAppTestCase):
     def _due_flag_from_25th(self):
         r = self.client.get(reverse('familyapp:home'))
         html = r.content.decode()
-        order = ['保護者より', '見本の事業所より', 'お知らせ', '欠席連絡', 'その他の連絡', '利用日申請', '実績記録票', '個別支援計画']
+        order = ['保護者より', '見本の事業所より', 'お知らせ', '欠席連絡', 'その他の連絡', '活動予定\n利用日申請', '実績記録票', '個別支援計画']
         nav = html[html.index('fm-icons'):]
         pos = [nav.index(f'<span class="fm-label">{t}' if 'より' not in t else t) for t in order]
         self.assertEqual(pos, sorted(pos))
@@ -446,16 +497,45 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, 'クッキング')                  # カレンダーの中には出る
         self.assertNotContains(r, f'{day.month}月の予定')     # 下の一覧は出さない
         self.assertNotContains(r, '<ul class="cal-agenda"')
-        # 月の指定なしで開くと、申請する来月を最初に表示する。「利用日を一括申請する」ボタンも来月を開く（2026-12 成の要望）
-        r = self.client.get(reverse('familyapp:calendar'))
+
+    def test_activity_and_request_tabs_across_year_end(self):
+        url = reverse('familyapp:calendar')
+        with mock.patch('django.utils.timezone.localdate', return_value=datetime.date(2026, 12, 14)):
+            r = self.client.get(url)
+            self.assertContains(r, 'aria-current="page">活動予定')
+            self.assertEqual(r.context['ym'], '2026-12')
+            self.assertNotContains(r, '利用日を一括申請する')
+            self.assertContains(r, '/calendar/day/2026-12-01/?tab=activity')
+            r = self.client.get(url + '?tab=request')
+            self.assertContains(r, 'aria-current="page">利用日申請')
+            self.assertEqual(r.context['ym'], '2027-01')
+            self.assertContains(r, '?ym=2027-01&apply=1')
+            self.assertContains(r, '?ym=2027-02&amp;tab=request')
+            self.assertContains(r, '/calendar/day/2027-01-01/?tab=request')
+            day_url = reverse('familyapp:calendar_day', args=['2027-01-01'])
+            self.assertNotContains(self.client.get(day_url + '?tab=activity'), 'id="day-apply"')
+            self.assertContains(self.client.get(day_url + '?tab=request'), 'id="day-apply"')
+
+    def test_bulk_selection_uses_only_this_childs_available_weekdays(self):
+        self.taro.weekday_mon = self.taro.weekday_wed = self.taro.weekday_fri = True
+        self.taro.save()
         first = views.request_window()[0]
-        self.assertContains(r, f'{first.year}年{first.month}月')
-        self.assertContains(r, '利用日を一括申請する')
-        self.assertContains(r, f'?ym={first.year}-{first.month:02d}&apply=1')
-        # 今月を開いていても、「利用日を一括申請する」は申請できる来月を開く
-        r_now = self.client.get(f"{reverse('familyapp:calendar')}?ym={self.today.year}-{self.today.month:02d}")
-        self.assertContains(r_now, f'{self.today.year}年{self.today.month}月')
-        self.assertContains(r_now, f'?ym={first.year}-{first.month:02d}&apply=1')
+        last = yotei.month_span(first.year, first.month)[1]
+        days = [first + datetime.timedelta(days=i) for i in range(last.day)]
+        regular = [d for d in days if d.weekday() in (0, 2, 4)]
+        yotei.save_event(self.f, regular[0], '', True, '', self.staff)
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=regular[1])
+        yotei.apply_personal_off(self.f, self.taro, self.mother_taro, [regular[2]])
+        url = reverse('familyapp:calendar') + '?apply=1'
+        r = self.client.get(url)
+        self.assertContains(r, '利用したい日を選択してください。')
+        self.assertContains(r, '月、水、金を一括で選択する')
+        self.assertEqual(r.context['regular_dates'], [d.isoformat() for d in regular[3:]])
+        self.assertFalse(UseRequest.objects.exists())
+        self.pick(self.hana)
+        r = self.client.get(url)
+        self.assertNotContains(r, 'id="cal-regular"')
+        self.assertContains(r, 'name="dates"')
 
     def test_calendar_shows_only_events_for_this_childs_groups(self):
         # 予定ごとの見せる相手（2026-11-22〜）：全員向けと、その子が入っているグループ向けだけ。グループの名前は出さない
