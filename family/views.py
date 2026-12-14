@@ -17,6 +17,8 @@ from django.views import View
 from beneficiaries.models import Guardian
 from line_integration.sending import push_text
 
+from config import concurrency
+
 from . import services
 from .models import (AbsenceRecord, ContactBook, DayEvent, FamilyAccess, FamilyMessage, Notice, NoticeGroup, ParentNote,
                      UseRequest)
@@ -514,6 +516,8 @@ class StaffBookEditView(LoginRequiredMixin, View):
                 'line_linked': self.child.guardians.filter(line_linked=True).exists(),
                 'line_on': services.line_ready(self.facility),
                 'photos': services.book_photos(book), 'photo_max': services.BOOK_PHOTO_MAX,
+                'edit_kind': concurrency.book_kind(self.day),
+                'version': concurrency.version_token(book),
                 'journal_text': journal_text, 'body_max': ContactBook.BODY_MAX,
                 'day_nav_query': '', **extra}
 
@@ -529,6 +533,15 @@ class StaffBookEditView(LoginRequiredMixin, View):
         if send and not body:
             return render(request, 'family/staff_book_edit.html', self.context(error='内容を書いてから送信してください。', draft=body), status=400)
         photos = {'new_photos': request.FILES.getlist('photos'), 'delete_photos': request.POST.getlist('photo_delete')}
+        # 開いたあとに、ほかの職員がこの連絡帳を保存していたら止める（画面の確認で「上書きする」を選んだときは force_save=1）
+        sent_version = request.POST.get(concurrency.VERSION_FIELD)
+        if sent_version is not None and request.POST.get(concurrency.FORCE_FIELD) != '1':
+            now = concurrency.version_token(ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day).first())
+            if sent_version != now:
+                return render(request, 'family/staff_book_edit.html', self.context(
+                    error='この画面を開いたあとに、ほかの職員がこの連絡帳を保存しました。保存を止めました。'
+                          '下の文は、あなたが書いた文です。最新の内容は「開き直す」で確かめてください（写真は選び直してください）。',
+                    draft=body, conflict=True, version=sent_version), status=409)
         try:
             if not send:
                 # 送信済みの連絡帳は、保存だけでは書き換えない（保護者に見えている文が、知らせなしに変わらないように）
