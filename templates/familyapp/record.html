@@ -11,26 +11,28 @@
   .rec-status.is-wait { background: #fff4e5; color: #8a5200; }
   .rec-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
   .rec-row { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 12px 14px; }
-  .rec-row.is-checked { background: #e8f5ec; border-color: #bfe2c9; }
-  .rec-checked { display: inline-block; color: #1f6b3a; font-size: .85rem; margin-left: 4px; }
-  .rec-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .rec-row.is-absent { background: #f7f6f4; border-color: #e2dfd9; }
+  .rec-row.is-problem { border-color: #e6b8b3; background: #fff9f8; }
+  .rec-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .rec-date { font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums; }
   .rec-date small { font-weight: 400; color: #777; }
   .rec-date.is-sat small { color: #2c63b0; }
   .rec-date.is-sun small { color: #c0392b; }
   .rec-time { font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums; color: #2f2a24; }
+  .rec-time.is-muted { font-weight: 400; font-size: .88rem; color: #8a8378; }
+  .rec-time.is-warn { font-size: .88rem; color: #b3261e; }
   .rec-state { display: inline-block; font-size: .82rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #ebe7e0; color: #555; }
+  .rec-state.is-warn { background: #fdeeee; color: #b3261e; }
   .rec-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .rec-chip { font-size: .78rem; padding: 2px 8px; border-radius: 8px; background: #f3f0ea; color: #524b42; }
   .rec-remark { margin-top: 6px; font-size: .84rem; color: #5c5349; line-height: 1.4; }
   .rec-sign { margin-top: 16px; }
-  .rec-sign .fm-field { box-sizing: border-box; }
   .rec-sign-title { font-weight: 700; font-size: 1rem; margin-bottom: 6px; }
   .rec-sign-note { font-size: .82rem; color: #6b6257; line-height: 1.5; margin-bottom: 10px; }
   .rec-sign-done { background: #eef8f1; border: 1px solid #bfe2c9; border-radius: 12px; padding: 12px 14px; color: #1f5c34; }
   .rec-sign-done .who { font-size: 1.05rem; font-weight: 700; }
   .rec-sign-done .when { font-size: .8rem; color: #3c6e4d; margin-top: 2px; }
-  .rec-sign .fm-btn:disabled { background: #e5e5e5; color: #555; opacity: 1; }
+  .rec-unsign { border: 0; background: none; color: #7a7166; text-decoration: underline; font-size: .82rem; padding: 4px 0; }
 </style>
 {% endblock %}
 {% block content %}
@@ -38,6 +40,8 @@
 
 {% if done == 'signed' %}
 <div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ year }}年{{ month }}月分の実績記録票を確認しました。</div>
+{% elif done == 'unsigned' %}
+<div class="alert alert-secondary"><i class="bi bi-arrow-counterclockwise me-1"></i>{{ year }}年{{ month }}月分の確認を取り消しました。</div>
 {% endif %}
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 {% if record_due and not done %}
@@ -56,7 +60,7 @@
       <span class="fw-bold">{{ child.full_name }} さん</span>
       <span class="rec-kind ms-1">{% if preschool %}児童発達支援{% else %}放課後等デイサービス{% endif %}</span>
     </div>
-    {% if rows and not can_sign %}
+    {% if sign %}
     <span class="rec-status is-done"><i class="bi bi-check-circle-fill"></i>確認済み</span>
     {% elif rows %}
     <span class="rec-status is-wait"><i class="bi bi-clock"></i>未確認</span>
@@ -64,6 +68,7 @@
   </div>
   <div class="rec-sum">
     <span>利用 <b>{{ days_used }}</b> 日</span>
+    {% if days_planned %}<span>予定 <b>{{ days_planned }}</b> 日</span>{% endif %}
     {% if days_absent %}<span>欠席 <b>{{ days_absent }}</b> 日</span>{% endif %}
   </div>
 </div>
@@ -71,13 +76,23 @@
 {% if rows %}
 <ul class="rec-list">
   {% for r in rows %}
-  <li class="rec-row{% if r.checked %} is-checked{% endif %}">
+  <li class="rec-row{% if r.absent %} is-absent{% endif %}{% if r.problems %} is-problem{% endif %}">
     <div class="rec-top">
-      <div class="rec-date{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}">{{ r.date|date:'j' }}日<small>（{{ r.weekday }}）</small>{% if r.checked %}<span class="rec-checked">☑確認済み</span>{% endif %}</div>
+      <div class="rec-date{% if r.weekday == '土' %} is-sat{% elif r.weekday == '日' %} is-sun{% endif %}">{{ r.date|date:'j' }}日<small>（{{ r.weekday }}）</small></div>
       {% if r.absent %}
+        {% if r.state %}
         <span class="rec-state">{{ r.state }}</span>
-      {% else %}
+        {% else %}
+        <span class="rec-state is-warn">欠席（確認中）</span>
+        {% endif %}
+      {% elif r.start and r.end %}
         <div class="rec-time">{{ r.start|time:'H:i' }} 〜 {{ r.end|time:'H:i' }}</div>
+      {% elif r.is_future %}
+        <div class="rec-time is-muted">利用予定</div>
+      {% elif r.start %}
+        <div class="rec-time is-warn">{{ r.start|time:'H:i' }} 〜（終了未入力）</div>
+      {% else %}
+        <div class="rec-time is-warn">時間未入力</div>
       {% endif %}
     </div>
     {% if not r.absent %}
@@ -97,28 +112,42 @@
 
 <section class="fm-card rec-sign" aria-label="保護者等確認欄">
   <div class="rec-sign-title">保護者等確認欄</div>
+  {% if sign %}
+  <div class="rec-sign-done mb-3">
+    <div class="who"><i class="bi bi-check-circle-fill me-1"></i>確認済み：{{ sign.name }}</div>
+    <div class="when">{{ sign.signed_at|date:'Y年n月j日 H:i' }} に確認しました</div>
+  </div>
+  {% endif %}
+
   {% if can_sign %}
-    <div class="rec-sign-note">上の実績とお名前をご確認ください。お名前は実績記録票の保護者等確認欄に入ります。</div>
+    {% if has_problems or has_future %}
+    <div class="rec-sign-note"><i class="bi bi-info-circle me-1"></i>{% if has_future %}まだ利用前の予定があります。{% endif %}{% if has_problems %}時間の入力や欠席の確認が途中の日があります。{% endif %}内容がそろってから確認するか、後からもう一度確認し直すこともできます。</div>
+    {% else %}
+    <div class="rec-sign-note">上の内容をご確認のうえ、お名前を確認してボタンを押してください。登録したお名前が、この月の実績記録票の保護者等確認欄に入ります。</div>
+    {% endif %}
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="ym" value="{{ ym }}">
       <input type="hidden" name="action" value="sign">
-      <input type="hidden" name="record_version" value="{{ record_version }}">
       <label for="rec-name" class="fm-lbl mt-0">確認者のお名前</label>
       <input type="text" id="rec-name" name="name" value="{{ sign_name }}" maxlength="40" required class="fm-field mb-3" autocomplete="name">
-      <button type="submit" class="fm-btn">内容を確認しました</button>
+      <button type="submit" class="fm-btn">{% if sign %}このお名前で確認し直す{% else %}内容を確認しました{% endif %}</button>
     </form>
+    {% if sign %}
+    <form method="post" class="text-center mt-2">
+      {% csrf_token %}
+      <input type="hidden" name="ym" value="{{ ym }}">
+      <input type="hidden" name="action" value="unsign">
+      <button type="submit" class="rec-unsign">確認を取り消す</button>
+    </form>
+    {% endif %}
   {% else %}
-    <div class="rec-sign-done mb-3">
-      <div class="who"><i class="bi bi-check-circle-fill me-1"></i>確認済み：{{ sign.name }}</div>
-      <div class="when">{{ sign.signed_at|date:'Y年n月j日 H:i' }} に確認しました</div>
-    </div>
-    <button type="button" class="fm-btn" disabled>{{ month }}月分の内容は確認済みです</button>
+    <div class="rec-sign-note mb-0">この月の利用が始まってから確認できます。</div>
   {% endif %}
 </section>
 {% else %}
 <div class="fm-card mt-3 text-center text-muted py-4">
-  この月はまだ表示できる実績がありません。
+  この月の利用実績・予定はありません。
 </div>
 {% endif %}
 {% endblock %}

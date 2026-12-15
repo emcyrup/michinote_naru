@@ -618,18 +618,18 @@ class ScreenTests(FamilyAppTestCase):
     # ---- 個別支援計画・実績記録票・そのほか
     def test_plan_record_manifest_and_404(self):
         self.assertContains(self.client.get(reverse('familyapp:plan')), '確認できる個別支援計画は、まだありません')
-        self.assertContains(self.client.get(reverse('familyapp:record')), 'この月はまだ表示できる実績がありません')
+        self.assertContains(self.client.get(reverse('familyapp:record')), 'この月の利用実績・予定はありません')
         r = self.client.get(reverse('familyapp:manifest'))
         self.assertEqual(r.json()['start_url'], '/')
         self.assertIn('見本の事業所', r.json()['name'])
         self.assertEqual(self.client.get('/nai/').status_code, 404)
 
-    def test_record_rows_sign_once(self):
+    def test_record_rows_sign_resign_and_unsign(self):
         from family.models import AbsenceRecord
         from schedules import jisseki_rules
         from schedules.models import CalcHours
 
-        day_use = (self.today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+        day_use = self.today.replace(day=1)
         day_abs = day_use + datetime.timedelta(days=1)
         day_off = day_use + datetime.timedelta(days=2)
         ym = f'{day_use.year}-{day_use.month:02d}'
@@ -666,10 +666,8 @@ class ScreenTests(FamilyAppTestCase):
         self.assertNotContains(r, f'{day_off.day}日<small>')
         self.assertContains(r, 'value="見本"')
 
-        data = {'ym': ym, 'action': 'sign', 'name': '見本', 'record_version': r.context['record_version']}
-        self.assertContains(self.client.post(url, {**data, 'name': '   '}),
-                            '確認者のお名前を入力してください', status_code=400)
-        r = self.client.post(url, data)
+        # 確認する
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
         self.assertRedirects(r, f'{url}?ym={ym}&done=signed')
         sign = jisseki_rules.sign_of(self.taro, day_use.year, day_use.month)
         self.assertIsNotNone(sign)
@@ -677,64 +675,22 @@ class ScreenTests(FamilyAppTestCase):
         self.assertEqual(sign.account, self.account)
         self.assertIsNone(jisseki_rules.sign_of(self.hana, day_use.year, day_use.month))
 
+        # 確認済み表示と上書き
         r = self.client.get(f'{url}?ym={ym}&done=signed')
         self.assertContains(r, '確認済み：見本')
-        self.assertContains(r, '☑確認済み', count=2)
-        self.assertContains(r, f'disabled>{day_use.month}月分の内容は確認済みです')
-        self.assertNotContains(r, '確認し直す')
-        self.assertNotContains(r, '確認を取り消す')
-        for action in ('sign', 'unsign'):
-            self.assertEqual(self.client.post(url, {**data, 'action': action, 'name': '別名'}).status_code, 400)
-        self.assertEqual(jisseki_rules.sign_of(self.taro, day_use.year, day_use.month).name, '見本')
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本 母'})
+        self.assertRedirects(r, f'{url}?ym={ym}&done=signed')
+        self.assertEqual(jisseki_rules.sign_of(self.taro, day_use.year, day_use.month).name, '見本 母')
 
-    def test_record_late_entries_and_updates(self):
-        from records.models import DailyRecord
+        # 名前が空ならエラー
+        r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '   '})
+        self.assertEqual(r.status_code, 400)
+        self.assertContains(r, '確認者のお名前を入力してください', status_code=400)
 
-        first = (self.today.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
-        ym = first.strftime('%Y-%m')
-        url = reverse('familyapp:record')
-        page = f'{url}?ym={ym}'
-        child = dict(facility=self.f, beneficiary=self.taro)
-        late = ScheduledVisit.objects.create(**child, date=first, actual_start=datetime.time(9))
-        day = first.replace(day=10)
-        ScheduledVisit.objects.create(**child, date=day)
-        ScheduledVisit.objects.create(**child, date=first.replace(day=3), status=ScheduledVisit.STATUS_ABSENT)
-        self.assertIsNone(views.record_due(self.f, self.taro))
-        self.assertNotContains(self.client.get(page), '内容を確認しました')
-        data = {'ym': ym, 'name': '見本'}
-        self.assertEqual(self.client.post(url, data).status_code, 400)
-
-        journal = DailyRecord.objects.create(**child, date=day, entry_time=datetime.time(13), exit_time=datetime.time(17))
-        r = self.client.get(page)
-        self.assertContains(r, '13:00 〜 17:00')
-        self.assertNotContains(r, '未入力')
-        self.assertNotContains(r, '欠席（確認中）')
-        self.assertEqual(len(r.context['rows']), 1)
-        data['record_version'] = r.context['record_version']
-        self.assertEqual(self.client.post(url, data).status_code, 302)
-        self.assertIsNone(views.record_due(self.f, self.taro))
-
-        # 10日の確認後に1日分が完成したら、1日だけ未確認になる。
-        late.actual_end = datetime.time(12)
-        late.save()
-        r = self.client.get(page)
-        self.assertEqual([row['checked'] for row in r.context['rows']], [False, True])
-        self.assertContains(r, 'rec-row is-checked', count=1)
-        self.assertContains(r, '内容を確認しました')
-        self.assertEqual(views.record_due(self.f, self.taro), first)
-        data['record_version'] = r.context['record_version']
-        self.assertEqual(self.client.post(url, data).status_code, 302)
-        self.assertContains(self.client.get(page), '☑確認済み', count=2)
-
-        journal.exit_time = datetime.time(18)
-        journal.save()
-        r = self.client.get(page)
-        self.assertEqual([row['checked'] for row in r.context['rows']], [True, False])
-        data['record_version'] = r.context['record_version']
-        late.actual_end = datetime.time(11)
-        late.save()
-        self.assertContains(self.client.post(url, data), '最新の内容をご確認ください', status_code=409)
-        self.assertNotContains(self.client.get(page), '☑確認済み')
+        # 取り消し
+        r = self.client.post(url, {'ym': ym, 'action': 'unsign'})
+        self.assertRedirects(r, f'{url}?ym={ym}&done=unsigned')
+        self.assertIsNone(jisseki_rules.sign_of(self.taro, day_use.year, day_use.month))
 
     def test_record_future_month_cannot_be_signed(self):
         from schedules import jisseki_rules
@@ -745,7 +701,7 @@ class ScreenTests(FamilyAppTestCase):
 
         url = reverse('familyapp:record')
         r = self.client.get(f'{url}?ym={ym}')
-        self.assertContains(r, 'この月はまだ表示できる実績がありません')
+        self.assertContains(r, 'この月の利用が始まってから確認できます')
         r = self.client.post(url, {'ym': ym, 'action': 'sign', 'name': '見本'})
         self.assertEqual(r.status_code, 400)
         self.assertIsNone(jisseki_rules.sign_of(self.taro, nxt.year, nxt.month))
@@ -781,9 +737,7 @@ class ScreenTests(FamilyAppTestCase):
         self.pick(self.taro)
 
         # 先月分を確認すると消える
-        url = reverse('familyapp:record')
-        version = self.client.get(f'{url}?ym={prev_ym}').context['record_version']
-        r = self.client.post(url, {'ym': prev_ym, 'action': 'sign', 'name': '見本', 'record_version': version})
+        r = self.client.post(reverse('familyapp:record'), {'ym': prev_ym, 'action': 'sign', 'name': '見本'})
         self.assertRedirects(r, f"{reverse('familyapp:record')}?ym={prev_ym}&done=signed")
         self.assertIsNone(views.record_due(self.f, self.taro))
         home = self.client.get(reverse('familyapp:home'))
