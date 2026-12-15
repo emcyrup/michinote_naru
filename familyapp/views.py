@@ -11,6 +11,7 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
@@ -73,6 +74,33 @@ def request_due(facility, child):
     return first
 
 
+def _record_rows(facility, child, year, month, today):
+    """保護者に見せる実績。来所は開始・終了、欠席は加算の判定がそろった日だけ。"""
+    from records.models import DailyRecord
+
+    first, last = yotei.month_span(year, month)
+    sign = jisseki_rules.sign_of(child, year, month)
+    rows = [r for r in jisseki_rules.month_rows(facility, child, first, last, today=today)
+            if r['date'] <= today and (r['state'] if r['absent'] else r['start'] and r['end'])]
+
+    # 共通の確認記録は月単位。日別の保存に対応するまでは、確認後に更新された行を未確認として表示する。
+    journal_days = [r['date'] for r in rows if not r['absent'] and r['from_journal']]
+    journal_updates = dict(DailyRecord.objects.filter(
+        facility=facility, beneficiary=child, date__in=journal_days).values_list('date', 'updated_at')) if sign else {}
+    signed_day = timezone.localdate(sign.signed_at) if sign else None
+    for r in rows:
+        r['weekday'] = WEEK_JP[r['date'].weekday()]
+        checked = bool(sign and r['date'] <= signed_day
+                       and r['visit'].updated_at <= sign.signed_at)
+        if checked and r['absent']:
+            checked = r['record'].updated_at <= sign.signed_at
+        elif checked and r['from_journal']:
+            updated = journal_updates.get(r['date'])
+            checked = bool(updated and updated <= sign.signed_at)
+        r['checked'] = checked
+    return rows, sign
+
+
 def record_due(facility, child):
     """
     先月分の実績記録票がまだ未確認なら、先月の 1 日（datetime.date）。確認済み・実績なしなら None。
@@ -81,11 +109,8 @@ def record_due(facility, child):
     today = timezone.localdate()
     prev_last = today.replace(day=1) - datetime.timedelta(days=1)
     prev_first = prev_last.replace(day=1)
-    if jisseki_rules.sign_of(child, prev_first.year, prev_first.month):
-        return None
-    if not jisseki_rules.month_rows(facility, child, prev_first, prev_last, today=today):
-        return None
-    return prev_first
+    rows, _ = _record_rows(facility, child, prev_first.year, prev_first.month, today)
+    return prev_first if any(not r['checked'] for r in rows) else None
 
 
 def _safe_next(request, value):
@@ -253,11 +278,6 @@ def _month_nav(year, month, today):
     }
 
 
-def _record_sign_open(year, month, today):
-    """実績記録票の確認ボタンを押せる月か（今月および過去の月。未来の月はまだ押せない）"""
-    return (year, month) <= (today.year, today.month)
-
-
 def _default_sign_name(guardian, sign=None):
     """保護者等確認欄の既定の名前（確認済みならその名前、未確認なら登録済みの苗字。2026-12 成の要望）"""
     if sign and sign.name:
@@ -265,29 +285,27 @@ def _default_sign_name(guardian, sign=None):
     return (guardian.last_name or guardian.full_name or '').strip()
 
 
+def _record_version(child, rows):
+    """画面を開いた後の追加・変更や、きょうだいの切り替えを検出する。"""
+    fields = ('date', 'checked', 'state', 'start', 'end', 'pickup', 'dropoff', 'form', 'hours', 'extend', 'remark')
+    values = [tuple(r[key] for key in fields) for r in rows]
+    return salted_hmac('familyapp.record', repr((child.pk, values))).hexdigest()
+
+
 class RecordView(FamilyView):
-    """実績記録票の確認と保護者等確認欄（月末にまとめてボタンで確認する。2026-12 成の要望）"""
+    """保護者が入力済みの実績を確認する。"""
     template_name = 'familyapp/record.html'
 
     def context(self, year, month, **extra):
         today = timezone.localdate()
-        first, last = yotei.month_span(year, month)
-        raw_rows = jisseki_rules.month_rows(self.facility, self.child, first, last, today=today)
-        rows = [{**r, 'weekday': WEEK_JP[r['date'].weekday()], 'is_future': r['date'] > today} for r in raw_rows]
-        sign = jisseki_rules.sign_of(self.child, year, month)
-        preschool = jisseki_rules.is_preschool(self.child, first)
-        days_used = sum(1 for r in rows if not r['absent'] and r['start'] and r['end'])
-        days_planned = sum(1 for r in rows if not r['absent'] and not (r['start'] and r['end']))
-        days_absent = sum(1 for r in rows if r['absent'])
-        has_problems = any(r['problems'] for r in rows)
-        has_future = any(r['is_future'] for r in rows)
-        sign_open = _record_sign_open(year, month, today)
+        rows, sign = _record_rows(self.facility, self.child, year, month, today)
+        days_absent = sum(r['absent'] for r in rows)
         return {
             **_month_nav(year, month, today),
-            'rows': rows, 'sign': sign, 'preschool': preschool,
-            'days_used': days_used, 'days_planned': days_planned, 'days_absent': days_absent,
-            'has_problems': has_problems, 'has_future': has_future,
-            'sign_open': sign_open, 'can_sign': sign_open and bool(rows),
+            'rows': rows, 'sign': sign, 'record_version': _record_version(self.child, rows),
+            'preschool': jisseki_rules.is_preschool(self.child, datetime.date(year, month, 1)),
+            'days_used': len(rows) - days_absent, 'days_absent': days_absent,
+            'can_sign': any(not r['checked'] for r in rows),
             'record_due': record_due(self.facility, self.child),
             'sign_name': extra.pop('sign_name', _default_sign_name(self.guardian, sign)),
             **extra,
@@ -300,16 +318,13 @@ class RecordView(FamilyView):
     def post(self, request):
         year, month = yotei.parse_ym(request.POST.get('ym'))
         ym = f'{year}-{month:02d}'
-        action = request.POST.get('action', 'sign')
-        if action == 'unsign':
-            jisseki_rules.unsign_month(self.child, year, month)
-            return redirect(f'{reverse("familyapp:record")}?ym={ym}&done=unsigned')
-        today = timezone.localdate()
-        first, last = yotei.month_span(year, month)
-        rows = jisseki_rules.month_rows(self.facility, self.child, first, last, today=today)
-        if not _record_sign_open(year, month, today) or not rows:
+        rows, _ = _record_rows(self.facility, self.child, year, month, timezone.localdate())
+        if request.POST.get('action', 'sign') != 'sign' or not any(not r['checked'] for r in rows):
             return self.page(self.template_name, status=400, **self.context(
-                year, month, error='この月の実績記録票はまだ確認できません。'))
+                year, month, error='確認できる実績がありません。'))
+        if request.POST.get('record_version') != _record_version(self.child, rows):
+            return self.page(self.template_name, status=409, **self.context(
+                year, month, error='表示中に実績が変わりました。最新の内容をご確認ください。'))
         name = (request.POST.get('name') or '').strip()
         try:
             jisseki_rules.sign_month(self.facility, self.child, year, month, name,
