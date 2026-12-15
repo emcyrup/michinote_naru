@@ -106,6 +106,39 @@ class RulesTests(TestCase):
         rules.sign_month(self.f, self.b, 2026, 8, 'B')
         self.assertEqual(JissekiSign.objects.get().name, 'B')                   # 同じ月はもう一度で上書き
 
+    def test_day_checks(self):
+        from .models import JissekiDayCheck
+        list_rows = rules.month_rows(self.f, self.b, D(2026, 8, 1), D(2026, 8, 31), today=D(2026, 8, 20))
+        shown = [r for r in list_rows if r['date'].day in (3, 8, 14)]          # 保護者に見せた日だけ
+        self.assertEqual(rules.check_days(self.f, self.b, shown, ' 架空 母 '), 3)
+        with self.assertRaises(ValueError):
+            rules.check_days(self.f, self.b, shown, '  ')
+        self.assertEqual(rules.sign_of(self.b, 2026, 8).name, '架空 母')          # 月の確認も入る
+        rows = {r['date'].day: r for r in rules.with_checks(self.b, list(self.rows().values()))}
+        self.assertEqual({d for d, r in rows.items() if r['checked']}, {3, 8, 14})
+        self.assertEqual(rows[3]['check'].name, '架空 母')
+        self.assertIsNone(rows[4]['check'])
+        # 職員があとで 8 日の時間を変えると、8 日だけ未確認に戻る（確認の記録は残る）
+        self.v8.actual_end = T(17, 0)
+        self.v8.save()
+        rows = {r['date'].day: r for r in rules.with_checks(self.b, list(self.rows().values()))}
+        self.assertEqual({d for d, r in rows.items() if r['checked']}, {3, 14})
+        self.assertIsNotNone(rows[8]['check'])
+        # 職員の月の画面・印刷
+        html = self.client.get(reverse('schedules:jisseki_month', args=[self.b.pk, 2026, 8])).content.decode()
+        self.assertIn('確認ずみ <b>2</b> 日', html)
+        self.assertIn('保護者の確認のあとで変えた日 <b>1</b> 日', html)
+        html = self.client.get(reverse('schedules:jisseki_print', args=[self.b.pk, 2026, 8])).content.decode()
+        self.assertEqual(html.count('<td class="sign">架空 母</td>'), 2)          # 3・14 だけ（8 は変わった・4 と 11 は未確認）
+        # もう一度確認すると戻る。同じ日は上書き
+        rules.check_days(self.f, self.b, [r for r in rules.month_rows(self.f, self.b, D(2026, 8, 8), D(2026, 8, 8))], '架空 父')
+        self.assertEqual(JissekiDayCheck.objects.get(date=D(2026, 8, 8)).name, '架空 父')
+        self.assertEqual(JissekiDayCheck.objects.count(), 3)
+        rows = {r['date'].day: r for r in rules.with_checks(self.b, list(self.rows().values()))}
+        self.assertTrue(rows[8]['checked'])
+        self.assertEqual(rules.uncheck_days(self.b, [D(2026, 8, 3)]), 1)
+        self.assertEqual(rules.with_checks(self.b, []), [])
+
     def test_month_problems(self):
         probs = rules.month_problems(self.f, D(2026, 8, 1), D(2026, 8, 20))
         self.assertEqual([(p['date'].day, p['text']) for p in probs],
