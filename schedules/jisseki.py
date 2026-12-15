@@ -140,7 +140,7 @@ def month_sheet(facility, child, year, month):
     from . import jisseki_rules as rules
     first = datetime.date(year, month, 1)
     last = datetime.date(year, month, calendar.monthrange(year, month)[1])
-    rows = rules.month_rows(facility, child, first, last)
+    rows = rules.with_checks(child, rules.month_rows(facility, child, first, last))
     for r in rows:
         r['weekday'] = WEEK_JP[r['date'].weekday()]
         r['done'] = bool(r['start'] and r['end'])
@@ -157,5 +157,9 @@ def month_sheet(facility, child, year, month):
         'days_absent_unset': sum(1 for r in rows if r['absent'] and not r.get('addon')),
         'days_missing': sum(1 for r in rows if r['missing']), 'total': fmt_minutes(total) if total else '',
         'prev_month': prev_m, 'next_month': next_m, 'sign': rules.sign_of(child, year, month),
+        # 日ごとの確認（保護者アプリ）：確認した日・確認のあとで中身が変わった日
+        'days_checked': sum(1 for r in rows if r['checked']),
+        'days_changed': sum(1 for r in rows if r['check'] and not r['checked']),
+        'by_day': any(r['check'] for r in rows),
         'no_hours': not rules.hours_table(child, last) and not rules.plan_tables(child),
     }

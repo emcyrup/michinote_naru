@@ -18,7 +18,7 @@ import datetime
 
 from config.jp_holidays import is_holiday
 
-from .models import CalcHours, JissekiChildSetting, JissekiSign, SchoolHoliday, ScheduledVisit
+from .models import CalcHours, JissekiChildSetting, JissekiDayCheck, JissekiSign, SchoolHoliday, ScheduledVisit
 
 DEFAULT_REMARKS = ['学校欠席', '代休']
 END_WEEKDAY = datetime.time(18, 0)
@@ -340,6 +340,68 @@ def sign_month(facility, child, year, month, name, account=None):
 
 def unsign_month(child, year, month):
     return JissekiSign.objects.filter(beneficiary=child, year=year, month=month).delete()[0]
+
+
+# ---------------------------------------------------------------- 保護者の確認（日ごと）
+# 行の中身のうち、保護者が見て確かめるもの。どれかが変わると、その日は「未確認」に戻る
+DIGEST_FIELDS = ('date', 'absent', 'state', 'form', 'start', 'end', 'hours', 'extend', 'pickup', 'dropoff', 'remark')
+
+
+def row_digest(row):
+    """month_rows の 1 行の中身の要約（64 文字）。確認したあとで中身が変わったかを見るのに使う"""
+    import hashlib
+    values = []
+    for key in DIGEST_FIELDS:
+        v = row.get(key)
+        values.append(v.isoformat() if hasattr(v, 'isoformat') else str(v if v is not None else ''))
+    return hashlib.sha256('\x1f'.join(values).encode()).hexdigest()
+
+
+def day_checks(child, first, last):
+    """{日付: JissekiDayCheck}（その期間に保護者が確認した日）"""
+    return {c.date: c for c in JissekiDayCheck.objects.filter(beneficiary=child, date__range=(first, last))}
+
+
+def with_checks(child, rows):
+    """
+    month_rows の行に、保護者の確認を付ける（行をそのまま書き換えて返す）。
+      row['check']   … その日の JissekiDayCheck（無ければ None）
+      row['checked'] … 確認したあと中身が変わっていなければ True（変わったら False＝もう一度確かめてもらう）
+    """
+    if not rows:
+        return rows
+    dates = [r['date'] for r in rows]
+    checks = day_checks(child, min(dates), max(dates))
+    for r in rows:
+        c = checks.get(r['date'])
+        r['check'] = c
+        r['checked'] = bool(c and c.digest == row_digest(r))
+    return rows
+
+
+def check_days(facility, child, rows, name, account=None):
+    """
+    保護者が、見えている行（month_rows の行。見せた行だけを渡す）を確認した。日ごとに名前と中身の要約を残す。
+    同じ日にもう一度なら上書き。月の確認（JissekiSign）も、その月の分を同じ名前で入れておく（職員の画面の「保護者の確認」）。
+    戻り値は確認した日の数。名前が空なら ValueError
+    """
+    from django.db import transaction
+    name = (name or '').strip()[:40]
+    if not name:
+        raise ValueError('名前が空です。')
+    with transaction.atomic():
+        for r in rows:
+            JissekiDayCheck.objects.update_or_create(
+                beneficiary=child, date=r['date'],
+                defaults={'facility': facility, 'name': name, 'digest': row_digest(r), 'account': account})
+        for year, month in sorted({(r['date'].year, r['date'].month) for r in rows}):
+            sign_month(facility, child, year, month, name, account)
+    return len(rows)
+
+
+def uncheck_days(child, dates):
+    """日ごとの確認を消す（職員が取り消すときなど）。戻り値は消した数"""
+    return JissekiDayCheck.objects.filter(beneficiary=child, date__in=list(dates)).delete()[0]
 
 
 # ---------------------------------------------------------------- 日ごとの一覧（記録変更）

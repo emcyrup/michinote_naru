@@ -127,3 +127,28 @@ class JissekiSign(models.Model):
 
     def __str__(self):
         return f'{self.beneficiary} {self.year}/{self.month} {self.name}'
+
+
+class JissekiDayCheck(models.Model):
+    """
+    実績記録票の保護者の確認（日ごと。2026-12 成の要望）。保護者アプリで「内容を確認しました」を押したとき、
+    そのとき見えていた日の行ごとに 1 件。digest は確認したときの行の中身（jisseki_rules.row_digest）で、
+    あとから職員がその日の時間・送迎・備考などを変えると digest が合わなくなり、その日は「未確認」に戻る。
+    作るのは schedules/jisseki_rules.py の check_days、確認ずみかは with_checks
+    """
+    facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name='jisseki_day_checks')
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name='jisseki_day_checks', verbose_name='利用者')
+    date = models.DateField(verbose_name='日付')
+    name = models.CharField(max_length=40, verbose_name='確認した名前')
+    digest = models.CharField(max_length=64, verbose_name='確認したときの行の中身（要約）')
+    checked_at = models.DateTimeField(auto_now=True, verbose_name='確認した日時')
+    account = models.ForeignKey('family.FamilyAccount', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                verbose_name='確認した保護者のアカウント')
+
+    class Meta:
+        verbose_name = '実績記録票の保護者の確認（日ごと）'
+        verbose_name_plural = '実績記録票の保護者の確認（日ごと）'
+        constraints = [models.UniqueConstraint(fields=['beneficiary', 'date'], name='jisseki_day_check_one_per_day')]
+
+    def __str__(self):
+        return f'{self.beneficiary} {self.date} {self.name}'

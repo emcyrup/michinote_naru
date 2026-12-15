@@ -34,6 +34,7 @@ UNIQUE_BY = {
     'absence_records': (('date',), '欠席時の対応の記録'),
     'calc_hours': (('valid_from',), '算定時間数'),
     'jisseki_signs': (('year', 'month'), '実績記録票の保護者の確認'),
+    'jisseki_day_checks': (('date',), '実績記録票の保護者の確認（日ごと）'),
 }
 # 同じものが両方にあれば、消すほうのぶんを捨てるもの：{関連の名前: 同じかどうかを見る欄}（例：同じお知らせが 2 人に届いている）
 DROP_DUPLICATES = {'notices_received': 'notice_id', 'route_pattern_stops': 'pattern_id', 'day_route_stops': 'route_id'}
