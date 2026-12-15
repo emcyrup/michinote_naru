@@ -61,8 +61,12 @@ def sheet(facility, child, year, month):
     last = datetime.date(year, month, calendar.monthrange(year, month)[1])
     bill = _billing(facility, child, first, last)
     sign = rules.sign_of(child, year, month)
+    source = rules.with_checks(child, rules.month_rows(facility, child, first, last))
+    # 保護者等確認欄：日ごとに確認していれば、その日の名前（確認のあとで中身が変わった日は空ける）。
+    # 日ごとの確認がまだ 1 件も無い月は、これまでどおり月の確認の名前を全部の行に
+    by_day = any(r['check'] for r in source)
     rows = []
-    for r in rules.month_rows(facility, child, first, last):
+    for r in source:
         if r['absent'] and not r['addon']:
             continue                                # 欠席時対応加算を選んでいない欠席は、選ぶまで載せない（画面では赤）
         _kubun, addons = bill.get(r['date'], (None, {}))
@@ -73,7 +77,7 @@ def sheet(facility, child, year, month):
             'pickup': '1' if r['pickup'] else '', 'dropoff': '1' if r['dropoff'] else '',
             **{key: (addons.get(key, '') if attended or key == 'family' else '') for key, _ in ADDON_COLUMNS},
             'extend': r['extend'],                  # 延長支援加算は、入れた時間から（その日だけ変えていればそのとおり）
-            'sign': sign.name if sign else '', 'remark': r['remark'],
+            'sign': (r['check'].name if r['checked'] else '') if by_day else (sign.name if sign else ''), 'remark': r['remark'],
         })
     totals = {k: sum(1 for r in rows if r[k]) for k in ('pickup', 'dropoff', *[k for k, _ in ADDON_COLUMNS])}
     pages = [rows[i:i + ROWS_PER_PAGE] for i in range(0, len(rows), ROWS_PER_PAGE)] or [[]]
