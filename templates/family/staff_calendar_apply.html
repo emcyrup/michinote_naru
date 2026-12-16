@@ -17,7 +17,7 @@
   </form>
 
   {% if child %}
-  {% include 'family/_cal_nav.html' %}
+  {% include 'family/_cal_nav.html' with ym_picker=True %}
   <form method="post" id="cal-form">
     {% csrf_token %}<input type="hidden" name="ym" value="{{ ym }}"><input type="hidden" name="child" value="{{ child.pk }}">
     <div class="small text-muted mb-2">{{ child.full_name }} さんが利用する日を押して、色を変えてください。</div>

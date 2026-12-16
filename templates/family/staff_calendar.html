@@ -60,7 +60,7 @@
   </div>
   {% endif %}
 
-  {% include 'family/_cal_nav.html' %}
+  {% include 'family/_cal_nav.html' with ym_picker=True %}
 
   {% if editing %}
   <form method="post" id="cal-edit-form">

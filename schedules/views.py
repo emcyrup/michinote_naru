@@ -312,8 +312,15 @@ class JissekiDayView(JissekiMixin, View):
         until = min(date.today() - timedelta(days=1), (first + timedelta(days=32)).replace(day=1) - timedelta(days=1))
         problems = rules.month_problems(facility, first, until)
         day_form = rules.auto_form(day, rules.holidays_between(facility, day, day))
+        # カレンダーの印：入れ忘れのある日（赤。この月と前の月）
+        prev_first = (first - timedelta(days=1)).replace(day=1)
+        prev_until = min(date.today() - timedelta(days=1), first - timedelta(days=1))
+        alerts = {p['date'] for p in problems}
+        if prev_first <= prev_until:
+            alerts |= {p['date'] for p in rules.month_problems(facility, prev_first, prev_until)}
+        cal = {'cal_alerts': sorted(d.isoformat() for d in alerts), 'cal_alert_label': '入れ忘れのある日'}
         return render(request, 'schedules/jisseki_day.html', {
-            **day_nav(day), 'rows': rows, 'absent_rows': absent_rows, 'warn_count': warn,
+            **day_nav(day), **cal, 'rows': rows, 'absent_rows': absent_rows, 'warn_count': warn,
             'day_nav_note': f'時間の入力 {done} / {len(rows)} 人', 'problems': problems,
             'default_end': rules.default_end(day_form).strftime('%H:%M'), 'remark_options': rules.remark_options(facility),
         })

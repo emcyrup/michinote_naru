@@ -435,8 +435,13 @@ class StaffInboxView(LoginRequiredMixin, View):
             if m.beneficiary_id is None and m.line_user_id not in names:
                 names[m.line_user_id] = '・'.join(g.beneficiary.full_name for g in services.guardians_of(facility, m.line_user_id))
             m.children_label = names.get(m.line_user_id, '') if m.beneficiary_id is None else ''
+        from schedules.daylist import cal_span, isos
+        start, end = cal_span(day)
+        in_span = FamilyMessage.objects.filter(facility=facility, target_date__range=(start, end))
+        cal = {'cal_marks': isos(in_span.values_list('target_date', flat=True)), 'cal_mark_label': '連絡のある日',
+               'cal_alerts': isos(r['sent_on'] for r in pending), 'cal_alert_label': '未確認の連絡が届いた日'}
         return render(request, 'family/staff_inbox.html', {
-            **day_nav(day), 'today_rows': today_rows, 'future_rows': future_rows, 'other_days': other_days,
+            **day_nav(day), **cal, 'today_rows': today_rows, 'future_rows': future_rows, 'other_days': other_days,
             'pending_here': len(shown), 'day_nav_note': f'未確認 {len(shown)} 件' if shown else '',
         })
 
@@ -467,6 +472,25 @@ class StaffConfirmView(LoginRequiredMixin, View):
         return redirect(f'{reverse("family:staff_inbox")}?date={back.isoformat()}')
 
 
+def book_cal(facility, day, child=None):
+    """連絡帳のカレンダーの印：送った日（緑）と、来所したのにまだ送っていない日（赤。きょうまで）"""
+    from schedules.daylist import cal_span, isos, visit_days
+    start, end = cal_span(day)
+    books = ContactBook.objects.filter(facility=facility, date__range=(start, end), status=ContactBook.STATUS_SENT)
+    if child is not None:
+        books = books.filter(beneficiary=child)
+    today = timezone.localdate()
+    sent_pairs = set(books.values_list('beneficiary_id', 'date'))
+    from schedules.models import ScheduledVisit
+    visits = ScheduledVisit.objects.filter(facility=facility, date__range=(start, min(end, today))).exclude(
+        status=ScheduledVisit.STATUS_ABSENT)
+    if child is not None:
+        visits = visits.filter(beneficiary=child)
+    unsent = {d for b, d in visits.values_list('beneficiary_id', 'date') if (b, d) not in sent_pairs}
+    return {'cal_marks': isos(d for _, d in sent_pairs), 'cal_mark_label': '連絡帳を送った日',
+            'cal_alerts': isos(unsent), 'cal_alert_label': 'まだ送っていない連絡帳がある日' if child is None else 'まだ送っていない日'}
+
+
 class StaffBookListView(LoginRequiredMixin, View):
     """連絡帳（日ごと）：その日に来る子だけ。送信済み・保護者の確認・保護者からの文の有無が一目で分かる"""
 
@@ -479,7 +503,7 @@ class StaffBookListView(LoginRequiredMixin, View):
         rows, absent_rows, extra_rows = services.book_rows(facility, day)
         sent = sum(1 for r in rows if r['book'] and r['book'].is_sent)
         return render(request, 'family/staff_book_list.html', {
-            **day_nav(day), 'rows': rows, 'absent_rows': absent_rows, 'extra_rows': extra_rows,
+            **day_nav(day), **book_cal(facility, day), 'rows': rows, 'absent_rows': absent_rows, 'extra_rows': extra_rows,
             'day_nav_note': f'送信済み {sent} / {len(rows)} 人',
         })
 
@@ -510,7 +534,7 @@ class StaffBookEditView(LoginRequiredMixin, View):
             journal_text = ''
         notes, older_notes = services.notes_for_book(self.facility, self.child, self.day)
         from django.conf import settings
-        return {**day_nav(self.day), 'b': self.child, 'book': book,
+        return {**day_nav(self.day), **book_cal(self.facility, self.day, self.child), 'b': self.child, 'book': book,
                 'notes': notes, 'older_notes': older_notes, 'ai_ok': bool(settings.ANTHROPIC_API_KEY),
                 'visit': ScheduledVisit.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day).first(),
                 'line_linked': self.child.guardians.filter(line_linked=True).exists(),

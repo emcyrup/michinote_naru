@@ -1411,7 +1411,18 @@ class DayListView(LoginRequiredMixin, View):
         extra_rows = [{'beneficiary': r.beneficiary, 'visit': None, 'record': r}
                       for b_id, r in records.items() if b_id not in listed]
         done = sum(1 for r in rows if r['record'] and r['record'].status == DailyRecord.STATUS_CONFIRMED)
+        # カレンダーの印：日誌を確定した日（緑）と、来所したのに確定していない日誌がある日（赤。きのうまで）
+        from schedules.daylist import cal_span, isos
+        from schedules.models import ScheduledVisit
+        start, end = cal_span(day)
+        confirmed = set(DailyRecord.objects.filter(facility=facility, date__range=(start, end), status=DailyRecord.STATUS_CONFIRMED)
+                        .values_list('beneficiary_id', 'date'))
+        until = min(end, date.today() - timedelta(days=1))
+        came = ScheduledVisit.objects.filter(facility=facility, date__range=(start, until)).exclude(
+            status=ScheduledVisit.STATUS_ABSENT).values_list('beneficiary_id', 'date')
+        cal = {'cal_marks': isos(d for _, d in confirmed), 'cal_mark_label': '日誌を確定した日',
+               'cal_alerts': isos(d for b, d in came if (b, d) not in confirmed), 'cal_alert_label': 'まだ確定していない日誌がある日'}
         return render(request, 'records/day_list.html', {
-            **day_nav(day), 'rows': rows, 'absent_rows': absent_rows, 'extra_rows': extra_rows,
+            **day_nav(day), **cal, 'rows': rows, 'absent_rows': absent_rows, 'extra_rows': extra_rows,
             'done': done, 'total': len(rows), 'day_nav_note': f'日誌 {done} / {len(rows)} 人 確定',
         })
