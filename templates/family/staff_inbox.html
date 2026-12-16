@@ -6,19 +6,15 @@
 <style>
   .fmsg { background: #fff; border: 1px solid #e6e1d8; border-radius: 12px; padding: 12px 14px; }
   .fmsg + .fmsg { margin-top: 8px; }
-  .fmsg-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .fmsg-name { font-size: 1.05rem; font-weight: 700; }
-  .fmsg-kind { font-size: .78rem; padding: 1px 9px; border-radius: 999px; background: #f1eee8; color: #555; }
-  .fmsg-kind.is-absence { background: #fde8e6; color: #b3261e; }
-  .fmsg-body { white-space: pre-wrap; font-size: 1.02rem; margin: 6px 0; }
-  .fmsg.is-red .fmsg-body, .fmsg.is-red .fmsg-what { color: #c62828; font-weight: 700; }
-  .fmsg.is-black .fmsg-body, .fmsg.is-black .fmsg-what { color: #222; }
   .fmsg.is-done { background: #fafaf8; }
-  .fmsg-meta { font-size: .78rem; color: #777; }
-  .fmsg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-  .fmsg-ok { color: #1e6b33; font-size: .88rem; font-weight: 700; }
-  .fmsg-confirm { padding: 8px 22px; font-weight: 700; }
-  .fmsg-undo { border: 0; background: none; color: #888; font-size: .78rem; text-decoration: underline; padding: 0; }
+  .fmsg-name { font-size: 1.1rem; font-weight: 700; }
+  .fmsg-kind { font-size: 1rem; font-weight: 700; color: #444; margin-top: 2px; }
+  .fmsg-kind.is-absence { color: #c62828; }
+  .fmsg-body { white-space: pre-wrap; font-size: 1rem; color: #222; margin-top: 4px; }
+  .fmsg-meta { font-size: .8rem; color: #777; margin-top: 6px; }
+  .fmsg-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+  .fmsg-ok { color: #1e6b33; font-size: .95rem; font-weight: 700; padding: 8px 4px; }
+  .fmsg-confirm { padding: 8px 26px; font-weight: 700; }
 </style>
 {% endblock %}
 {% block content %}
@@ -34,23 +30,7 @@
 
   <div class="daylist-head">{{ day|date:'n月j日' }} の連絡</div>
   {% for m in today_rows %}
-  <div class="fmsg is-red {% if m.is_confirmed %}is-done{% endif %}">
-    <div class="fmsg-head">
-      <span class="fmsg-name">{% if m.beneficiary %}{{ m.beneficiary.full_name }} さん{% else %}{{ m.children_label|default:'（お子さま不明）' }} のご家庭{% endif %}</span>
-      <span class="fmsg-kind {% if m.is_absence %}is-absence{% endif %}">{{ m.title }}</span>
-      {% if m.is_future_when_sent and not m.is_confirmed %}<span class="fmsg-kind">{{ m.sent_on|date:'n月j日' }} に届いた連絡（未確認）</span>{% endif %}
-    </div>
-    {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
-    {% if m.is_absence and m.beneficiary and m.is_confirmed %}<div class="small mb-1"><a href="{% url 'family:staff_absence' m.beneficiary.pk %}?date={{ m.target_date|date:'Y-m-d' }}"><i class="bi bi-journal-text"></i> 欠席時の対応を書く</a></div>{% endif %}
-    <div class="fmsg-foot">
-      <span class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</span>
-      {% if m.is_confirmed %}
-      <span class="fmsg-ok"><i class="bi bi-check-circle-fill"></i> 確認済み</span>
-      {% else %}
-      <form method="post" action="{% url 'family:staff_confirm' m.pk %}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><button class="btn btn-primary fmsg-confirm"><i class="bi bi-check2 me-1"></i>確認</button></form>
-      {% endif %}
-    </div>
-  </div>
+  {% include 'family/_inbox_card.html' %}
   {% empty %}
   <div class="day-empty">この日の連絡はありません。</div>
   {% endfor %}
@@ -58,18 +38,7 @@
   {% if future_rows %}
   <div class="daylist-head">この日に届いた、先の日付の連絡（「確認」を押すと、その日のページへ移ります）</div>
   {% for m in future_rows %}
-  <div class="fmsg is-black">
-    <div class="fmsg-head">
-      <span class="fmsg-name">{% if m.beneficiary %}{{ m.beneficiary.full_name }} さん{% else %}{{ m.children_label|default:'（お子さま不明）' }} のご家庭{% endif %}</span>
-      <span class="fmsg-kind {% if m.is_absence %}is-absence{% endif %}">{{ m.title }}</span>
-    </div>
-    <div class="fmsg-what">{{ m.target_date|date:'n月j日（D）' }}</div>
-    {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
-    <div class="fmsg-foot">
-      <span class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</span>
-      <form method="post" action="{% url 'family:staff_confirm' m.pk %}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><button class="btn btn-primary fmsg-confirm"><i class="bi bi-check2 me-1"></i>確認</button></form>
-    </div>
-  </div>
+  {% include 'family/_inbox_card.html' with with_date=True %}
   {% endfor %}
   {% endif %}
 

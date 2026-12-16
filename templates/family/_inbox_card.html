@@ -1,0 +1,14 @@
+{# 保護者からの連絡の 1 件（職員の画面）。名前／種類（欠席は赤）／備考／受信／確認（2026-12 成の要望でシンプルに）。with_date で対象日も出す #}
+<div class="fmsg {% if with_date %}is-black{% else %}is-red{% endif %}{% if m.is_confirmed %} is-done{% endif %}">
+  <div class="fmsg-name">{% if m.beneficiary %}{{ m.beneficiary.full_name }} さん{% else %}{{ m.children_label|default:'（お子さま不明）' }} のご家庭{% endif %}</div>
+  <div class="fmsg-kind{% if m.is_absence %} is-absence{% endif %}">{% if with_date %}{{ m.target_date|date:'n月j日（D）' }}　{% endif %}{{ m.title }}</div>
+  {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
+  <div class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</div>
+  <div class="fmsg-foot">
+    {% if m.is_confirmed %}
+    <span class="fmsg-ok"><i class="bi bi-check-lg"></i> 確認済み</span>
+    {% else %}
+    <form method="post" action="{% url 'family:staff_confirm' m.pk %}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><button class="btn btn-primary fmsg-confirm"><i class="bi bi-check2 me-1"></i>確認</button></form>
+    {% endif %}
+  </div>
+</div>
