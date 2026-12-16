@@ -467,6 +467,11 @@ class CalendarView(FamilyView):
         default_month = window[0] if request_tab else timezone.localdate()
         year, month = yotei.parse_ym(ym_param) if ym_param else (default_month.year, default_month.month)
         view = yotei.month_view(self.facility, year, month, child=self.child, window=window if applying else None)
+        # 保護者の月表示では、来所予定のない日の欠席連絡も理由にかかわらず「欠席」にまとめる。
+        for week in view['weeks']:
+            for cell in week:
+                if cell.get('off'):
+                    cell['absent'] = True
         weekdays = yotei.regular_weekdays(self.child) if applying else set()
         pickable = [c for week in view['weeks'] for c in week if c.get('can_pick')]
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None

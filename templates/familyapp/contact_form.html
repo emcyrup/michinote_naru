@@ -50,7 +50,7 @@
 {% if made %}
 <div class="alert alert-success">
   <div class="fw-bold mb-2"><i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>下記の連絡を送りました。</div>
-  {% include 'familyapp/_contact_items.html' with items=made %}
+  {% include 'familyapp/_contact_items.html' with items=made show_sender=True %}
 </div>
 {% endif %}
 {% if skipped %}
@@ -100,7 +100,7 @@
   </div>
 </form>
 
-<div class="fm-q">これまでに送った連絡（{{ child.full_name }} さん）</div>
+<div class="fm-q">これまでに送った連絡</div>
 {% if sent_months %}
 {% for g in sent_months %}
 <details class="fm-month">

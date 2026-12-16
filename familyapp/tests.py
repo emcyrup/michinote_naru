@@ -262,7 +262,12 @@ class ScreenTests(FamilyAppTestCase):
         services.confirm_message(rows[1], self.staff)
         visit.refresh_from_db()
         self.assertEqual(visit.status, ScheduledVisit.STATUS_ABSENT)
-        self.assertContains(self.client.get(url), '確認済み')
+        r = self.client.get(url)
+        self.assertContains(r, '確認済み')
+        self.assertContains(r, '未確認')
+        self.assertContains(r, 'これまでに送った連絡</div>')
+        self.assertContains(r, 'に送信</div>', count=2)
+        self.assertNotContains(r, '見本 母')
 
     def test_absence_receipt_separates_skipped_days(self):
         url = reverse('familyapp:absence')
@@ -292,7 +297,9 @@ class ScreenTests(FamilyAppTestCase):
         r = self.client.get(url)
         self.assertContains(r, 'id="fm-step1"')
         self.assertContains(r, '同じ日の前の連絡')
-        self.assertContains(r, 'これまでに送った連絡')
+        self.assertContains(r, 'これまでに送った連絡</div>')
+        self.assertContains(r, 'に送信</div>', count=2)
+        self.assertNotContains(r, '見本 母')
         self.assertNotContains(r, '追加で連絡する')
 
     def test_other_message_and_only_this_childs_history(self):
@@ -402,7 +409,8 @@ class ScreenTests(FamilyAppTestCase):
         self.assertEqual((off.target_date, off.reason), (rest[0], FamilyMessage.REASON_PERSONAL))
         page = self.client.get(f'{url}?ym={ym}&done=1').content.decode()
         self.assertIn(f'都合欠で連絡しました：{rest[0].day}日(火)', page)
-        self.assertIn('<span class="cal-mark is-pers">都合欠</span>', page)
+        self.assertNotIn('class="cal-mark is-pers"', page)
+        self.assertIn('<span class="cal-mark is-absent">欠席</span>', page)
         r = self.client.get(reverse('familyapp:calendar_day', args=[rest[0].isoformat()]))
         self.assertNotContains(r, 'で連絡ずみです')
         self.assertNotContains(r, 'id="day-apply"')
@@ -435,12 +443,33 @@ class ScreenTests(FamilyAppTestCase):
             for tab in ('activity', 'request'):
                 with self.subTest(mark=mark, tab=tab):
                     calendar = self.client.get(f'{url}?ym={day:%Y-%m}&tab={tab}')
-                    self.assertContains(calendar, f'>{mark}</span>', count=2 if mark == '利用' else 1)
+                    self.assertContains(calendar, f'>{mark}</span>', count=2)
                     r = self.client.get(f'{detail}?tab={tab}')
                     self.assertContains(r, '運動')
                     self.assertContains(r, 'カレンダーへもどる')
                     self.assertNotContains(r, 'さんは、この日')
                     self.assertNotContains(r, 'id="day-apply"')
+
+    def test_calendar_combines_absence_marks(self):
+        first = views.request_window()[0]
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=first,
+                                      status=ScheduledVisit.STATUS_ABSENT)
+        yotei.apply_personal_off(self.f, self.taro, self.mother_taro, [first.replace(day=2)])
+        services.create_messages(self.f, self.taro, self.mother_taro, FamilyMessage.KIND_ABSENCE,
+                                 [first.replace(day=3)], reason='sick')
+        yotei.save_event(self.f, first.replace(day=4), '', True, '', self.staff)
+        url = reverse('familyapp:calendar')
+        for query in ('tab=activity', 'tab=request', 'apply=1'):
+            with self.subTest(query=query):
+                r = self.client.get(f'{url}?ym={first:%Y-%m}&{query}')
+                self.assertNotContains(r, '都合欠')
+                self.assertContains(r, 'class="cal-ev is-closed">休業日')
+                self.assertContains(r, '<span class="cal-mark is-absent">欠席</span>',
+                                    count=3 if query == 'apply=1' else 4)
+                if query != 'apply=1':
+                    self.assertContains(r, '利用予定日')
+                    self.assertContains(r, '欠席予定日')
+                    self.assertContains(r, '日付を押すと活動内容が全て表示されます。')
 
     def test_apply_one_day_from_day_page(self):
         day = views.request_window()[0] + datetime.timedelta(days=5)

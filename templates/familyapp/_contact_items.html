@@ -4,7 +4,7 @@
     <span class="fm-state {% if m.is_confirmed %}ok{% endif %}">{% if m.is_confirmed %}<i class="bi bi-check-circle-fill"></i> 確認済み{% else %}未確認{% endif %}</span>
     <div class="d">{{ m.target_date|date:'n月j日（D）' }}{% if m.is_absence %}・{{ m.get_reason_display }}{% endif %}</div>
     {% if m.body %}<div class="b">{{ m.body }}</div>{% endif %}
-    <div class="small text-muted">{{ m.created_at|date:'n/j H:i' }} に送信{% if m.sender_name %}（{{ m.sender_name }}）{% endif %}</div>
+    <div class="small text-muted">{{ m.created_at|date:'n/j H:i' }} に送信{% if show_sender and m.sender_name %}（{{ m.sender_name }}）{% endif %}</div>
   </li>
   {% endfor %}
 </ul>

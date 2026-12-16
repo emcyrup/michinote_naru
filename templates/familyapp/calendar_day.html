@@ -7,7 +7,7 @@
 {% if holiday %}<div class="fm-meta mb-2">{{ holiday }}</div>{% endif %}
 
 <div class="fm-card">
-  {% if event and event.is_closed %}<div class="mb-2"><span class="badge" style="background:#c0392b;font-size:.9rem;">休業日</span></div>{% endif %}
+  {% if event and event.is_closed %}<div class="mb-2"><span class="badge" style="background:#626262;font-size:.9rem;">休業日</span></div>{% endif %}
   {% if event and event.title %}<div style="font-size:1.25rem;font-weight:700;">{{ event.title }}</div>{% endif %}
   {% if event and event.detail %}<div class="fm-text mt-2">{{ event.detail }}</div>{% endif %}
   {% if not event %}<div class="text-muted text-center">この日の予定は、まだ入っていません。</div>{% endif %}

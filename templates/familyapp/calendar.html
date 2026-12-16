@@ -3,6 +3,12 @@
 {% block extra_css %}
 {% include 'family/_cal_style.html' %}
 <style>
+  .cal-mark.is-absent { background: #fde8e6; color: #b3261e; }
+  .cal-cell.is-closed, .cal.is-apply .cal-cell.is-closed { background: #f3f3f3; }
+  .cal-cell.is-closed .cal-num, .cal.is-apply .cal-cell.is-closed .cal-num { color: #626262; }
+  .cal-ev.is-closed { background: #e1e1e1; color: #555; }
+  .cal-legend.cal-status { flex-direction: column; }
+  .cal-status .cal-mark { margin-right: 6px; }
   .cal-tabs { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .cal-back { display: grid; place-items: center; width: 36px; height: 46px; color: #6b6257; font-size: 1.3rem; }
   .cal-tab { flex: 1; background: #fff; color: #354b60; border: 1px solid #c6d2dd; border-radius: 14px; min-height: 46px; display: grid; place-items: center; text-decoration: none; font-weight: 700; }
@@ -54,10 +60,10 @@
 {% include 'family/_cal_pick_js.html' %}
 {% else %}
 {% include 'family/_cal_grid.html' %}
-<div class="cal-legend">
-  <span><span class="cal-mark is-use">利用</span> {{ child.full_name }} さんの利用予定</span>
-  <span><span class="cal-mark is-pers">都合欠</span> 都合欠で連絡した日</span>
-  <span><i class="bi bi-info-circle-fill" style="border:0;width:auto;height:auto;color:#8a8378;"></i>日付を押すと詳しい内容{% if request_tab %}・1 日ずつの申請{% endif %}</span>
+<div class="cal-legend cal-status">
+  <span><span class="cal-mark is-use">利用</span> 利用予定日</span>
+  <span><span class="cal-mark is-absent">欠席</span> 欠席予定日</span>
+  <span>日付を押すと活動内容が全て表示されます。</span>
 </div>
 {% if request_tab %}
 <a href="?ym={{ apply_ym }}&apply=1" class="fm-btn mt-3 text-center text-decoration-none" id="cal-apply-btn"><i class="bi bi-calendar-plus me-1"></i>利用日を一括申請する</a>
