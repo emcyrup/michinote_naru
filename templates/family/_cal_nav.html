@@ -4,3 +4,60 @@
   <div class="cal-nav-ym">{{ year }}年{{ month }}月{% if not is_this_month %}<a class="cal-nav-this" href="?ym={{ this_ym }}{{ cal_query|default:'' }}">今月へ</a>{% endif %}</div>
   <a class="cal-nav-btn" href="?ym={{ next_ym }}{{ cal_query|default:'' }}" aria-label="次の月"><i class="bi bi-chevron-right"></i></a>
 </div>
+{% if ym_picker %}{% load static %}{# 職員の「予定」：右上の年月を押すと、年・月を回して選ぶ（保護者アプリの連絡帳と同じ部品。2026-12 成の要望） #}
+<style>
+  .ymp-tools { display: flex; justify-content: flex-end; margin: 6px 0 10px; }
+  .ymp-btn { border: 1px solid #c8d1d6; background: #fff; border-radius: 12px; min-height: 44px; padding: 6px 14px; font-size: 1.05rem; color: inherit; font-variant-numeric: tabular-nums; }
+  .ymp-btn[aria-expanded=true] { border-color: var(--color-primary, #4e7ea8); box-shadow: inset 0 0 0 1px var(--color-primary, #4e7ea8); }
+  .dn-picker { width: min(92vw, 370px); border: 0; border-radius: 28px; padding: 20px; color: #222; background: #f9f9f9; }
+  .dn-picker::backdrop { background: #0003; }
+  .dn-wheels { display: flex; justify-content: center; position: relative; margin: 18px 0; }
+  .dn-wheels::before { content: ""; position: absolute; top: 40%; height: 20%; width: 100%; border-radius: 16px; background: #0001; pointer-events: none; }
+  .dn-wheel { position: relative; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; mask-image: linear-gradient(transparent, black 40% 60%, transparent); -webkit-mask-image: linear-gradient(transparent, black 40% 60%, transparent); }
+  .dn-wheel::-webkit-scrollbar { display: none; }
+  .dn-wheel::before, .dn-wheel::after { content: ""; display: block; height: 88px; }
+  .dn-wheel div { scroll-snap-align: center; line-height: 44px; height: 44px; font-size: 1.35rem; text-align: right; padding: 0 10px; cursor: pointer; color: #777; }
+  .dn-wheel div.active { font-weight: 700; color: #171717; }
+  .dn-picker button { border: 0; border-radius: 24px; background: #fff; color: inherit; padding: 10px 16px; min-height: 46px; }
+  .dn-picker .dn-ok { background: var(--color-primary, #4e7ea8); color: #fff; font-size: 1.4rem; width: 48px; height: 48px; padding: 0; }
+  .dn-picker .dn-sel { font-weight: 700; color: var(--color-primary, #4e7ea8); }
+</style>
+<div class="ymp-tools">
+  <button type="button" class="ymp-btn" id="ymp-btn" aria-haspopup="dialog" aria-controls="ymp-picker" aria-expanded="false"
+          data-ym="{{ year }}-{{ month|stringformat:'02d' }}" data-this="{{ this_ym }}" data-query="{{ cal_query|default:'' }}">{{ year }}/{{ month|stringformat:'02d' }}<span class="visually-hidden"> 年月を選ぶ</span></button>
+</div>
+<dialog id="ymp-picker" class="dn-picker" aria-label="年月を選ぶ">
+  <div class="d-flex align-items-center justify-content-between">
+    <span class="dn-sel" id="ymp-sel"></span>
+    <button type="button" id="ymp-cancel" aria-label="閉じる"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <div class="dn-wheels">
+    <div class="dn-wheel" id="ymp-year" role="spinbutton" tabindex="0" aria-label="年"></div>
+    <div class="dn-wheel" id="ymp-month" role="spinbutton" tabindex="0" aria-label="月"></div>
+  </div>
+  <div class="d-flex justify-content-between">
+    <button type="button" id="ymp-reset">今月</button>
+    <button type="button" class="dn-ok" id="ymp-ok" aria-label="決定"><i class="bi bi-check-lg"></i></button>
+  </div>
+</dialog>
+<script src="{% static 'js/ym-wheel.js' %}?v=1"></script>
+<script>
+(function () {
+  var btn = document.getElementById('ymp-btn'), dialog = document.getElementById('ymp-picker');
+  if (!btn || !window.YmWheel || !dialog.showModal) return;
+  var picker = window.YmWheel(dialog, document.getElementById('ymp-year'), document.getElementById('ymp-month'), document.getElementById('ymp-sel'));
+  function ym(v) { return [+v.slice(0, 4), +v.slice(5, 7)]; }
+  btn.addEventListener('click', function () {
+    dialog.showModal(); btn.setAttribute('aria-expanded', 'true');
+    var v = ym(btn.dataset.ym); picker.set(v[0], v[1]);
+  });
+  dialog.addEventListener('close', function () { btn.setAttribute('aria-expanded', 'false'); });
+  document.getElementById('ymp-cancel').addEventListener('click', function () { dialog.close(); });
+  document.getElementById('ymp-reset').addEventListener('click', function () { var v = ym(btn.dataset.this); picker.set(v[0], v[1]); });
+  document.getElementById('ymp-ok').addEventListener('click', function () {
+    var v = picker.value();
+    location.href = '?ym=' + v[0] + '-' + String(v[1]).padStart(2, '0') + btn.dataset.query;
+  });
+})();
+</script>
+{% endif %}
