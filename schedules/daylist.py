@@ -5,7 +5,7 @@
 """
 import datetime
 
-from config.jp_holidays import holiday_name
+from config.jp_holidays import holiday_name, holidays
 
 from .models import ScheduledVisit
 
@@ -27,7 +27,27 @@ def day_nav(day):
         'day': day, 'today': today, 'is_today': day == today,
         'prev_day': day - datetime.timedelta(days=1), 'next_day': day + datetime.timedelta(days=1),
         'weekday': WEEK_JP[day.weekday()], 'holiday': holiday_name(day) or '',
+        # カレンダー（includes/day_nav.html）の祝日の色：前の年から次の年まで
+        'cal_holidays': sorted(d.isoformat() for y in (day.year - 1, day.year, day.year + 1) for d in holidays(y)),
     }
+
+
+def cal_span(day):
+    """カレンダーの印を出す期間（前は 4 か月ほど、先は 3 か月ほど）"""
+    today = datetime.date.today()
+    return min(day, today) - datetime.timedelta(days=124), max(day, today) + datetime.timedelta(days=92)
+
+
+def isos(days):
+    return sorted({d.isoformat() for d in days})
+
+
+def visit_days(facility, start, end, child=None):
+    """来所予定（欠席を除く）のある日"""
+    qs = ScheduledVisit.objects.filter(facility=facility, date__range=(start, end)).exclude(status=ScheduledVisit.STATUS_ABSENT)
+    if child is not None:
+        qs = qs.filter(beneficiary=child)
+    return set(qs.values_list('date', flat=True))
 
 
 def day_visits(facility, day):

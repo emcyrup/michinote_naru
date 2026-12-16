@@ -1,4 +1,5 @@
 """連絡帳の写真（3 枚まで）と、LINE を使わない事業所では LINE の案内を出さないこと。写真はテストの中で作った色だけの画像"""
+import datetime
 import io
 import shutil
 import tempfile
@@ -237,3 +238,48 @@ class BookEditingTests(Base):
         # 「上書きする」を選んだとき
         self.assertEqual(self.post(self.a, 'Aさんが上書き', '', force_save='1').status_code, 302)
         self.assertEqual(ContactBook.objects.get().body, 'Aさんが上書き')
+
+
+class CalendarLookTests(Base):
+    """職員の日ごとの画面のカレンダー（保護者アプリと同じ見え方）・予定の年月・保護者からの連絡の表示"""
+
+    def setUp(self):
+        super().setUp()
+        self.today = timezone.localdate()
+        self.sc = self.client_class()
+        self.sc.force_login(self.staff)
+
+    def test_day_screens_have_calendar(self):
+        import json
+        import re
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.taro, date=self.today - datetime.timedelta(days=2))
+        ContactBook.objects.create(facility=self.f, beneficiary=self.jiro, date=self.today - datetime.timedelta(days=3),
+                                   body='x', status=ContactBook.STATUS_SENT)
+        for name in ('family:staff_book', 'family:staff_inbox', 'records:day', 'schedules:jisseki'):
+            html = self.sc.get(reverse(name)).content.decode()
+            self.assertNotIn('{#', html)
+            for part in ('id="dn-toggle"', 'id="dn-cal"', 'id="dn-picker"', 'js/day-calendar.js', 'js/ym-wheel.js', 'id="dn-holidays"'):
+                self.assertIn(part, html, f'{name} に {part} が無い')
+        html = self.sc.get(reverse('family:staff_book')).content.decode()
+        marks = json.loads(re.search(r'id="dn-marks"[^>]*>(.*?)</script>', html).group(1))
+        alerts = json.loads(re.search(r'id="dn-alerts"[^>]*>(.*?)</script>', html).group(1))
+        self.assertIn((self.today - datetime.timedelta(days=3)).isoformat(), marks)       # 送った日
+        self.assertIn((self.today - datetime.timedelta(days=2)).isoformat(), alerts)      # 来所したのに送っていない日
+        self.assertIn('まだ送っていない連絡帳がある日', html)
+
+    def test_staff_calendar_has_ym_picker(self):
+        html = self.sc.get(reverse('family:staff_calendar')).content.decode()
+        self.assertIn('id="ymp-btn"', html)
+        self.assertIn(f'{self.today.year}/{self.today.month:02d}', html)
+
+    def test_inbox_hides_sender_and_confirm_detail(self):
+        from .models import FamilyMessage
+        m = FamilyMessage.objects.create(facility=self.f, beneficiary=self.taro, kind=FamilyMessage.KIND_ABSENCE,
+                                         target_date=self.today, reason=FamilyMessage.REASON_PERSONAL, sent_on=self.today,
+                                         sender_name='見本 母（母）', confirmed_at=timezone.now(), confirmed_by=self.staff)
+        html = self.sc.get(reverse('family:staff_inbox') + f'?date={self.today.isoformat()}').content.decode()
+        self.assertIn('確認済み', html)
+        self.assertNotIn('見本 母（母）', html)
+        self.assertNotIn('欠席します', html)
+        self.assertNotIn('取り消す', html)
+        self.assertIn(timezone.localtime(m.created_at).strftime('%-m/%-d %H:%M') + ' 受信', html)

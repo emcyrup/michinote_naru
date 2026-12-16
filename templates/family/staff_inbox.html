@@ -40,15 +40,12 @@
       <span class="fmsg-kind {% if m.is_absence %}is-absence{% endif %}">{{ m.title }}</span>
       {% if m.is_future_when_sent and not m.is_confirmed %}<span class="fmsg-kind">{{ m.sent_on|date:'n月j日' }} に届いた連絡（未確認）</span>{% endif %}
     </div>
-    {% if m.is_absence %}<div class="fmsg-what">欠席します{% if m.reason %}（{{ m.get_reason_display }}）{% endif %}</div>{% endif %}
     {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
     {% if m.is_absence and m.beneficiary and m.is_confirmed %}<div class="small mb-1"><a href="{% url 'family:staff_absence' m.beneficiary.pk %}?date={{ m.target_date|date:'Y-m-d' }}"><i class="bi bi-journal-text"></i> 欠席時の対応を書く</a></div>{% endif %}
     <div class="fmsg-foot">
-      <span class="fmsg-meta">{{ m.sender_name }}・{{ m.created_at|date:'n/j H:i' }} 受信</span>
+      <span class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</span>
       {% if m.is_confirmed %}
-      <span><span class="fmsg-ok"><i class="bi bi-check-circle-fill"></i> 確認済み</span>
-        <span class="fmsg-meta">{{ m.confirmed_at|date:'n/j H:i' }}{% if m.confirmed_by %}・{{ m.confirmed_by.get_full_name|default:m.confirmed_by.username }}{% endif %}</span>
-        <form method="post" action="{% url 'family:staff_confirm' m.pk %}" class="d-inline">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><input type="hidden" name="undo" value="1"><button class="fmsg-undo" onclick="return confirm('確認を取り消しますか？')">取り消す</button></form></span>
+      <span class="fmsg-ok"><i class="bi bi-check-circle-fill"></i> 確認済み</span>
       {% else %}
       <form method="post" action="{% url 'family:staff_confirm' m.pk %}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><button class="btn btn-primary fmsg-confirm"><i class="bi bi-check2 me-1"></i>確認</button></form>
       {% endif %}
@@ -66,10 +63,10 @@
       <span class="fmsg-name">{% if m.beneficiary %}{{ m.beneficiary.full_name }} さん{% else %}{{ m.children_label|default:'（お子さま不明）' }} のご家庭{% endif %}</span>
       <span class="fmsg-kind {% if m.is_absence %}is-absence{% endif %}">{{ m.title }}</span>
     </div>
-    <div class="fmsg-what">{{ m.target_date|date:'n月j日（D）' }}{% if m.is_absence %}　欠席します{% if m.reason %}（{{ m.get_reason_display }}）{% endif %}{% endif %}</div>
+    <div class="fmsg-what">{{ m.target_date|date:'n月j日（D）' }}</div>
     {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
     <div class="fmsg-foot">
-      <span class="fmsg-meta">{{ m.sender_name }}・{{ m.created_at|date:'n/j H:i' }} 受信</span>
+      <span class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</span>
       <form method="post" action="{% url 'family:staff_confirm' m.pk %}">{% csrf_token %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}"><button class="btn btn-primary fmsg-confirm"><i class="bi bi-check2 me-1"></i>確認</button></form>
     </div>
   </div>
