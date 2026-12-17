@@ -2,7 +2,7 @@
 <div class="fmsg {% if with_date %}is-black{% else %}is-red{% endif %}{% if m.is_confirmed %} is-done{% endif %}">
   <div class="fmsg-name">{% if m.beneficiary %}{{ m.beneficiary.full_name }} さん{% else %}{{ m.children_label|default:'（お子さま不明）' }} のご家庭{% endif %}</div>
   <div class="fmsg-kind{% if m.is_absence %} is-absence{% endif %}">{% if with_date %}{{ m.target_date|date:'n月j日（D）' }}　{% endif %}{{ m.title }}</div>
-  {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
+  {% if m.note %}<div class="fmsg-body">{{ m.note }}</div>{% endif %}
   <div class="fmsg-meta">{{ m.created_at|date:'n/j H:i' }} 受信</div>
   <div class="fmsg-foot">
     {% if m.is_confirmed %}

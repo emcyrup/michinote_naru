@@ -45,20 +45,6 @@
 {% endblock %}
 {% block content %}
 <div class="daywrap">
-  {% if groups %}
-  <div class="cal-req" id="cal-req">
-    <div class="fw-bold"><i class="bi bi-bell-fill"></i> 保護者から、新しい利用日申請が届いています</div>
-    <ul>
-      {% for g in groups %}
-      <li><b>{{ g.beneficiary.full_name }}</b> さん：{% for d in g.days %}{{ d|date:'n/j（D）' }}{% if not forloop.last %}・{% endif %}{% endfor %}
-        <small class="text-muted">（{{ g.at|date:'n/j H:i' }}{% if g.sender %} {{ g.sender }}{% endif %}）</small></li>
-      {% endfor %}
-    </ul>
-    <div class="small text-muted mb-2">申請された日は、もう来所予定に入っています（連絡帳・日誌・実績記録票の一覧に出ます）。</div>
-    <form method="post">{% csrf_token %}<input type="hidden" name="ym" value="{{ ym }}">
-      <button type="submit" name="action" value="seen" class="btn btn-sm btn-warning">確認しました</button></form>
-  </div>
-  {% endif %}
 
   {% include 'family/_cal_nav.html' with ym_picker=True %}
 

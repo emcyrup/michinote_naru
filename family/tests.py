@@ -820,7 +820,8 @@ class CalendarTests(Base):
         self.assertContains(res, '利用日を申請しました')
         v = ScheduledVisit.objects.get(beneficiary=self.taro, date=self.d1)
         self.assertEqual((v.facility, v.status), (self.f, 'scheduled'))
-        self.assertEqual(UseRequest.objects.filter(beneficiary=self.taro, via='parent', seen_at__isnull=True).count(), 2)
+        self.assertEqual(UseRequest.objects.filter(beneficiary=self.taro, via='parent').count(), 2)
+        self.assertFalse(UseRequest.objects.filter(seen_at__isnull=True).exists())        # 職員への知らせは出さない（2026-12-17）
         self.assertFalse(ScheduledVisit.objects.filter(beneficiary=self.hana).exists())      # きょうだいには入れない
         # 申請した日は、もう選べない（利用の印が付く）
         html = self.client.get(f'{self.cal}?ym={self.ym}&apply=1').content.decode()
@@ -847,19 +848,15 @@ class CalendarTests(Base):
         self.assertNotIn(f'value="{self.d2.isoformat()}"', html)
         self.assertNotIn(f'value="{self.today.isoformat()}"', html)
 
-    def test_staff_sees_new_requests_and_marks_seen(self):
+    def test_no_notice_to_staff_for_new_requests(self):
+        """保護者が利用日を申請しても、職員には知らせない（予定・ホーム・メニューに数字も帯も出さない。2026-12-17 成の要望）"""
         self.client.post(self.cal, {'ym': self.ym, 'dates': [self.d1.isoformat()]})
+        self.assertTrue(ScheduledVisit.objects.filter(beneficiary=self.taro, date=self.d1, status='scheduled').exists())
         html = self.sc.get(self.scal).content.decode()
-        self.assertIn('新しい利用日申請が届いています', html)
-        self.assertIn('見本 太郎', html)
-        self.assertEqual(self.yotei.unseen_count(self.f), 1)
-        home = self.sc.get(reverse('facilities:home_icons')).content.decode()
-        self.assertIn('ih-badge', home)
-        res = self.sc.post(self.scal, {'ym': self.ym, 'action': 'seen'}, follow=True)
-        self.assertContains(res, '確認済みにしました')
-        self.assertNotContains(res, '新しい利用日申請が届いています')
+        self.assertNotIn('新しい利用日申請が届いています', html)
         self.assertEqual(self.yotei.unseen_count(self.f), 0)
-        self.assertEqual(UseRequest.objects.get().seen_by, self.staff)
+        home = self.sc.get(reverse('facilities:home_icons')).content.decode()
+        self.assertNotIn('class="ih-badge"', home)
 
     def test_staff_applies_on_behalf(self):
         url = reverse('family:staff_apply')
