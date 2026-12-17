@@ -593,11 +593,6 @@ class HomeIconsView(LoginRequiredMixin, TemplateView):
             for it in icons:
                 if it['key'] == 'from_family':
                     it['badge'] = n
-            from family.yotei import unseen_count
-            m = unseen_count(facility)
-            for it in icons:
-                if it['key'] == 'yotei':
-                    it['badge'] = m
         ctx['icons'] = icons
         return ctx
 

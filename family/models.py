@@ -173,6 +173,14 @@ class FamilyMessage(models.Model):
         return self.target_date > self.sent_on
 
     @property
+    def note(self):
+        """保護者が書いた文（備考）。アプリが入れた決まり文句（利用日申請の都合欠）は出さない"""
+        return '' if self.body in self.AUTO_BODIES else self.body
+
+    # アプリが自動で入れる文（family.yotei.PERSONAL_OFF_BODY と同じ）
+    AUTO_BODIES = ('利用日申請で「都合欠」を選びました',)
+
+    @property
     def title(self):
         """一覧に出す短い見出し（欠席：病欠／その他の連絡）"""
         if self.is_absence:

@@ -403,8 +403,10 @@ class ScreenTests(FamilyAppTestCase):
             data[f'choice_{d.isoformat()}'] = 'use'
         r = self.client.post(url, data)
         self.assertIn('done=1', r['Location'])
-        self.assertEqual(sorted(ScheduledVisit.objects.filter(beneficiary=self.taro).values_list('date', flat=True)),
-                         [tuesdays[0]] + rest[1:])
+        self.assertEqual(sorted(ScheduledVisit.objects.filter(beneficiary=self.taro).exclude(status=ScheduledVisit.STATUS_ABSENT)
+                                .values_list('date', flat=True)), [tuesdays[0]] + rest[1:])
+        # 都合欠の日は、来所予定に「欠席」で入る（職員の確認なし。2026-12-17 成の要望）
+        self.assertEqual(ScheduledVisit.objects.get(beneficiary=self.taro, date=rest[0]).status, ScheduledVisit.STATUS_ABSENT)
         off = FamilyMessage.objects.get(beneficiary=self.taro)
         self.assertEqual((off.target_date, off.reason), (rest[0], FamilyMessage.REASON_PERSONAL))
         page = self.client.get(f'{url}?ym={ym}&done=1').content.decode()

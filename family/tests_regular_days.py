@@ -46,7 +46,20 @@ class RegularDaysTests(Base):
         from django.urls import reverse
         html = staff.get(reverse('family:staff_inbox') + f'?date={day.isoformat()}').content.decode()
         self.assertIn('欠席（都合欠）', html)
-        self.assertIn(yotei.PERSONAL_OFF_BODY, html)
+        self.assertNotIn(yotei.PERSONAL_OFF_BODY, html)                     # 決まり文句は備考に出さない
+        self.assertIn('確認済み', html)                                       # 職員の確認なしで反映（知らせは出さない）
+        self.assertNotIn('btn btn-primary fmsg-confirm', html)
+        # 来所予定にも「欠席」で入る。実績記録票の一覧と月の表には載せない
+        from schedules import jisseki_rules
+        from schedules.models import ScheduledVisit
+        v = ScheduledVisit.objects.get(beneficiary=self.taro, date=day)
+        self.assertEqual(v.status, ScheduledVisit.STATUS_ABSENT)
+        self.assertNotIn(day, [r['date'] for r in jisseki_rules.month_rows(self.f, self.taro, day.replace(day=1), day)])
+        from family import services
+        self.assertEqual(services.unconfirmed_count(self.f), 0)
+        # 二重に送っても 1 件
+        made2, skipped = yotei.apply_personal_off(self.f, self.taro, self.g_taro, [day])
+        self.assertEqual((made2, skipped), ([], [day]))
 
 
 class StaffCalendarNoAgendaTests(Base):
