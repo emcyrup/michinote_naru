@@ -829,7 +829,6 @@ class StaffCalendarView(StaffCalendarMixin, View):
             **view, 'editing': editing, 'cal_day_base': reverse('family:staff_calendar') + 'day/', 'cal_query': '&edit=1' if editing else '',
             'days': days, 'title_max': DayEvent.TITLE_MAX, 'detail_max': DayEvent.DETAIL_MAX, 'max_per_day': DayEvent.MAX_PER_DAY,
             'notice_groups': yotei.facility_groups(self.facility) if editing else [], 'fee_choices': DayEvent.FEE_CHOICES,
-            'groups': yotei.unseen_groups(self.facility) if self.facility.use_family_page else [],
         })
 
     def post(self, request):

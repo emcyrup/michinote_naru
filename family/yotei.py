@@ -145,14 +145,16 @@ def month_view(facility, year, month, child=None, window=None):
             ev = events.get(d)
             v = mine.get(d)
             hol = holiday_name(d) or ''
+            # 欠席の連絡（都合欠など）は、予定が無い日か、予定が欠席の日に出す（都合欠は来所予定も欠席にしてある）
+            off_label = off.get(d, '') if v is None or v.status == ScheduledVisit.STATUS_ABSENT else ''
             cell = {
                 'date': d, 'in_month': True, 'iso': d.isoformat(), 'is_today': d == today,
                 'weekday': WEEK_JP[d.weekday()], 'is_sun': d.weekday() == 6 or bool(hol), 'is_sat': d.weekday() == 5 and not hol,
                 'holiday': hol, 'event': ev, 'label': ev.label if ev else '', 'is_closed': bool(ev and ev.is_closed),
                 'has_detail': bool(ev and ev.detail.strip()), 'count': counts.get(d, 0), 'events': ev.events if ev else [],
                 'use': bool(v and v.status != ScheduledVisit.STATUS_ABSENT),
-                'absent': bool(v and v.status == ScheduledVisit.STATUS_ABSENT),
-                'off': off.get(d, '') if v is None else '',
+                'absent': bool(v and v.status == ScheduledVisit.STATUS_ABSENT) and not off_label,
+                'off': off_label,
             }
             cell['can_pick'] = bool(window and window[0] <= d <= window[1] and not cell['is_closed'] and v is None
                                     and not cell['off'])
@@ -201,10 +203,10 @@ def apply_days(facility, child, days, *, via, line_user_id='', sender_name='', s
         if not created:
             skipped.append(d)
             continue
+        # 職員への知らせは出さない（2026-12-17 成の要望）。申請した日は、そのまま来所予定に入る
         UseRequest.objects.create(
             facility=facility, beneficiary=child, date=d, via=via, line_user_id=line_user_id, sender_name=sender_name,
-            account=account, staff=staff, seen_at=timezone.now() if via == UseRequest.VIA_STAFF else None,
-            seen_by=staff if via == UseRequest.VIA_STAFF else None)
+            account=account, staff=staff, seen_at=timezone.now(), seen_by=staff)
         made.append(d)
     return made, skipped
 
@@ -242,12 +244,30 @@ def missing_regular_days(facility, child, first, last, picked=()):
 
 def apply_personal_off(facility, child, guardian, days):
     """
-    利用日申請で「都合欠」を選んだ日：欠席連絡（都合欠）として残す。職員の「保護者からの連絡」のその日に出て、
-    保護者のカレンダーには「都合欠」の印が出る（来所予定は作らない）。(作った連絡, もうあって作らなかった日) を返す
+    利用日申請で「都合欠」を選んだ日：欠席連絡（都合欠）として残し、来所予定にも「欠席」で入れる（2026-12-17 成の要望：
+    職員の確認なしでそのまま反映。職員への知らせは出さない＝連絡は確認済みで作る）。
+    実績記録票には載せない（jisseki_rules.personal_off_days）。(作った連絡, もうあって作らなかった日) を返す
     """
+    from django.db import transaction
+
     from .services import create_messages
-    return create_messages(facility, child, guardian, FamilyMessage.KIND_ABSENCE, days,
-                           reason=FamilyMessage.REASON_PERSONAL, body=PERSONAL_OFF_BODY)
+    with transaction.atomic():
+        made, skipped = create_messages(facility, child, guardian, FamilyMessage.KIND_ABSENCE, days,
+                                        reason=FamilyMessage.REASON_PERSONAL, body=PERSONAL_OFF_BODY)
+        now = timezone.now()
+        for m in made:
+            visit, created = ScheduledVisit.objects.get_or_create(
+                beneficiary=child, date=m.target_date,
+                defaults={'facility': facility, 'status': ScheduledVisit.STATUS_ABSENT, 'notes': '利用日申請で都合欠'})
+            prev = ''
+            if not created and visit.status != ScheduledVisit.STATUS_ABSENT:
+                prev = visit.status
+                visit.status = ScheduledVisit.STATUS_ABSENT
+                visit.notes = f'{visit.notes}\n利用日申請で都合欠'.strip() if visit.notes else '利用日申請で都合欠'
+                visit.save(update_fields=['status', 'notes', 'updated_at'])
+            m.confirmed_at, m.visit_prev_status = now, prev
+            m.save(update_fields=['confirmed_at', 'visit_prev_status'])
+    return made, skipped
 
 
 def unseen_requests(facility):
@@ -346,9 +366,9 @@ def day_info(facility, day, child=None):
     if child is not None:
         v = ScheduledVisit.objects.filter(facility=facility, beneficiary=child, date=day).first()
         info['use'] = bool(v and v.status != ScheduledVisit.STATUS_ABSENT)
-        info['absent'] = bool(v and v.status == ScheduledVisit.STATUS_ABSENT)
-        # 予定は無いが欠席の連絡がある日（利用日申請で「都合欠」を選んだ日など）：'都合欠' か '欠席'
-        reason = None if v else FamilyMessage.objects.filter(
+        # 予定が無いか欠席の日で、欠席の連絡がある日（利用日申請で「都合欠」を選んだ日など）：'都合欠' か '欠席'
+        reason = None if info['use'] else FamilyMessage.objects.filter(
             facility=facility, beneficiary=child, kind=FamilyMessage.KIND_ABSENCE, target_date=day).values_list('reason', flat=True).first()
         info['off'] = '' if reason is None else ('都合欠' if reason == FamilyMessage.REASON_PERSONAL else '欠席')
+        info['absent'] = bool(v and v.status == ScheduledVisit.STATUS_ABSENT) and not info['off']
     return info
