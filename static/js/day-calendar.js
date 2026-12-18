@@ -1,7 +1,7 @@
 /*
  * 日ごとの画面の日付（templates/includes/day_nav.html）。保護者アプリの連絡帳と同じ見え方（2026-12 成の要望）
- *  - 右の日付（2026/12/17）を押すと、月のカレンダーを開く／閉じる。日を押すとその日へ
- *  - 真ん中の日付を押すと、年・月を回して選ぶ（決定すると、その月のカレンダーを開く）
+ *  - 真ん中の日付（12月18日（金））を押すと、月のカレンダーを開く／閉じる。日を押すとその日へ
+ *  - 右下の年月（2026/12）を押すと、年・月を回して選ぶ（決定すると、その月のカレンダーを開く）
  * 印：#dn-marks（緑）・#dn-alerts（赤）・#dn-holidays（祝日の色）に日付の並び
  */
 (function () {
@@ -21,6 +21,7 @@
     var y = view.getFullYear(), m = view.getMonth();
     var first = view.getDay(), days = new Date(y, m + 1, 0).getDate();
     $('dn-ym').textContent = title(y, m + 1);
+    var ymBtn = $('dn-pick-ym'); if (ymBtn) ymBtn.textContent = y + '/' + pad(m + 1);
     var grid = $('dn-grid');
     grid.innerHTML = '';
     var row = grid.insertRow();

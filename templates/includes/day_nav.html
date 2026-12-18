@@ -1,5 +1,5 @@
 {% load static %}{% comment %}日ごとの一覧の ←→ とカレンダー（schedules.daylist.day_nav の値を渡す）。date のほかに引き継ぐものは day_nav_query に。
-   保護者アプリの連絡帳と同じ見え方（2026-12 成の要望）：右の日付を押すと月のカレンダー、真ん中の日付を押すと年・月を選ぶ。
+   保護者アプリの連絡帳と同じ見え方（2026-12 成の要望）：真ん中の日付を押すと月のカレンダー、右下の年月（2026/12）を押すと年・月を選ぶ（12/18 に入れ替え）。
    カレンダーの印は、画面ごとに cal_marks（緑・cal_mark_label）と cal_alerts（赤・cal_alert_label）に日付（YYYY-MM-DD）の並びを渡す{% endcomment %}
 <style>
   .dn-wrap { --dn-brand: var(--color-primary, #4e7ea8); }
@@ -46,8 +46,8 @@
 <div class="daynav" role="group" aria-label="日付の切り替え">
   <a href="?date={{ prev_day|date:'Y-m-d' }}{{ day_nav_query|default:'' }}" class="daynav-btn" aria-label="前の日"><i class="bi bi-chevron-left"></i></a>
   <div class="daynav-day">
-    <button type="button" class="dn-daybtn daynav-date" id="dn-pick" aria-haspopup="dialog" aria-controls="dn-picker">
-      {{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="daynav-today">きょう</span>{% endif %}<span class="visually-hidden"> 年月を選ぶ</span>
+    <button type="button" class="dn-daybtn daynav-date" id="dn-toggle" aria-expanded="false" aria-controls="dn-cal">
+      {{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="daynav-today">きょう</span>{% endif %}<span class="visually-hidden"> カレンダー</span>
     </button>
     {% if holiday %}<div class="daynav-sub">{{ holiday }}</div>{% endif %}
     {% if day_nav_note %}<div class="daynav-sub">{{ day_nav_note }}</div>{% endif %}
@@ -56,7 +56,7 @@
 </div>
 <div class="daynav-tools">
   {% if not is_today %}<a href="?date={{ today|date:'Y-m-d' }}{{ day_nav_query|default:'' }}" class="btn btn-sm btn-outline-secondary">きょうへ</a>{% endif %}
-  <button type="button" class="dn-toggle" id="dn-toggle" aria-expanded="false" aria-controls="dn-cal">{{ day|date:'Y/m/d' }}<span class="visually-hidden"> カレンダー</span></button>
+  <button type="button" class="dn-toggle" id="dn-pick" aria-haspopup="dialog" aria-controls="dn-picker"><span id="dn-pick-ym">{{ day|date:'Y/m' }}</span><span class="visually-hidden"> 年月を選ぶ</span></button>
 </div>
 <dialog id="dn-picker" class="dn-picker" aria-label="年月を選ぶ">
   <div class="d-flex align-items-center justify-content-between">
@@ -92,4 +92,4 @@
 {{ cal_holidays|default:''|json_script:"dn-holidays" }}
 </div>
 <script src="{% static 'js/ym-wheel.js' %}?v=1" defer></script>
-<script src="{% static 'js/day-calendar.js' %}?v=1" defer></script>
+<script src="{% static 'js/day-calendar.js' %}?v=2" defer></script>
