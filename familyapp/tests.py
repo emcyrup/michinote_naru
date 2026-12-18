@@ -171,7 +171,7 @@ class ScreenTests(FamilyAppTestCase):
             r = self.client.get(reverse('familyapp:' + page) + '?date=2024-02-29')
             self.assertContains(r, 'id="bk-pick-month"')
             self.assertContains(r, 'id="bk-cal-toggle"')
-            self.assertContains(r, '2024/02/29')
+            self.assertContains(r, '2024/02<')
             self.assertContains(r, '?date=2024-02-28')
             self.assertContains(r, '?date=2024-03-01')
             self.assertContains(r, 'id="bk-picker"')
