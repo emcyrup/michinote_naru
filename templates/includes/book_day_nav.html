@@ -6,8 +6,8 @@
   .bk-nav .daynav-date { font-size: clamp(1rem, 5vw, 1.25rem); }
   .bk-nav .daynav-today { background: var(--bk-brand); }
   .bk-nav .daynav-tools { align-items: center; }
-  #bk-cal-toggle { border: 1px solid #c8d1d6; background: white; border-radius: 12px; min-height: 48px; padding: 8px 14px; font-size: 1.1rem; color: inherit; font-variant-numeric: tabular-nums; }
-  #bk-cal-toggle[aria-expanded=true] { border-color: var(--bk-brand); box-shadow: inset 0 0 0 1px var(--bk-brand); }
+  .bk-ymbtn { border: 1px solid #c8d1d6; background: white; border-radius: 12px; min-height: 48px; padding: 8px 14px; font-size: 1.1rem; color: inherit; font-variant-numeric: tabular-nums; }
+  .bk-ymbtn[aria-expanded=true] { border-color: var(--bk-brand); box-shadow: inset 0 0 0 1px var(--bk-brand); }
   .bk-picker { width: min(92vw, 370px); border: 0; border-radius: 32px; padding: 20px; color: #222; background: #f9f9f9; }
   .bk-picker::backdrop { background: #0003; }
   .bk-wheels { display: flex; justify-content: center; position: relative; margin: 18px 0; }
@@ -46,8 +46,8 @@
 <div class="daynav" role="group" aria-label="日付の切り替え">
   <a href="?date={{ prev_day|date:'Y-m-d' }}" class="daynav-btn" aria-label="前の日"><i class="bi bi-chevron-left"></i></a>
   <div class="daynav-day">
-    <button type="button" class="bk-daybtn daynav-date" id="bk-pick-month" aria-haspopup="dialog" aria-controls="bk-picker">
-      {{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="daynav-today">きょう</span>{% endif %}<span class="visually-hidden"> 年月を選ぶ</span>
+    <button type="button" class="bk-daybtn daynav-date" id="bk-cal-toggle" aria-expanded="false" aria-controls="bk-cal-panel">
+      {{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="daynav-today">きょう</span>{% endif %}<span class="visually-hidden"> カレンダー</span>
     </button>
     {% if staff_book and holiday %}<div class="daynav-sub">{{ holiday }}</div>{% endif %}
     {% if day_nav_note %}<div class="daynav-sub">{{ day_nav_note }}</div>{% endif %}
@@ -56,7 +56,7 @@
 </div>
 <div class="daynav-tools">
   {% if not is_today %}<a href="?date={{ today|date:'Y-m-d' }}" class="btn btn-sm btn-outline-secondary">きょうへ</a>{% endif %}
-  <button type="button" id="bk-cal-toggle" aria-expanded="false" aria-controls="bk-cal-panel">{{ day|date:'Y/m/d' }}<span class="visually-hidden"> カレンダー</span></button>
+  <button type="button" class="bk-ymbtn" id="bk-pick-month" aria-haspopup="dialog" aria-controls="bk-picker"><span id="bk-pick-ym">{{ day|date:'Y/m' }}</span><span class="visually-hidden"> 年月を選ぶ</span></button>
 </div>
 <dialog id="bk-picker" class="bk-picker" aria-label="年月を選ぶ">
   <div class="d-flex align-items-center justify-content-between">
@@ -92,4 +92,4 @@
 {{ marked_days|json_script:"bk-marked-days" }}
 {{ unread_days|json_script:"bk-unread-days" }}
 </div>
-<script src="{% static 'js/book-calendar.js' %}" defer></script>
+<script src="{% static 'js/book-calendar.js' %}?v=2" defer></script>

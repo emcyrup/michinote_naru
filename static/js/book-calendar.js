@@ -1,4 +1,4 @@
-// 日付欄でカレンダーを開き、見出しで表示月を選ぶ。日を押すまでは連絡帳を移動しない。
+// 上の日付でカレンダーを開き、右下の年月（2026/12）で表示月を選ぶ（2026-12-18 入れ替え）。日を押すまでは連絡帳を移動しない。
 (function () {
   const byId = id => document.getElementById(id);
   const panel = byId('bk-cal-panel');
@@ -15,6 +15,8 @@
     const y = view.getFullYear(), m = view.getMonth();
     const first = view.getDay(), days = new Date(y, m + 1, 0).getDate();
     byId('bk-month').textContent = monthTitle(y, m + 1);
+    const ymBtn = byId('bk-pick-ym');
+    if (ymBtn) ymBtn.textContent = y + '/' + pad(m + 1);
     const grid = byId('bk-grid');
     grid.replaceChildren();
     let row = grid.insertRow();
