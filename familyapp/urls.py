@@ -17,6 +17,7 @@ urlpatterns = [
     path('', views.HomeView.as_view(), name='home'),
     path('child/', views.ChildSelectView.as_view(), name='child'),
     path('book/from/', views.BookFromView.as_view(), name='book_from'),
+    path('book/photo/<int:pk>/', views.BookPhotoView.as_view(), name='book_photo'),
     path('book/to/', views.BookToView.as_view(), name='book_to'),
     path('absence/', views.AbsenceView.as_view(), name='absence'),
     path('message/', views.MessageView.as_view(), name='message'),

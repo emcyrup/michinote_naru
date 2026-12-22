@@ -25,7 +25,7 @@
       <span class="nt-title">{{ r.notice.title }}</span>
       {% if not r.read_at %}<span class="nt-new">新着</span>{% endif %}
     </div>
-    <div class="fm-meta mt-1">{{ r.notice.sent_at|date:'Y年n月j日（D）H:i' }}　{{ facility.name }}より</div>
+    <div class="fm-meta mt-1">{{ r.notice.sent_at|date:'Y年n月j日（D）H:i' }}</div>
     <i class="bi bi-chevron-right nt-chev" aria-hidden="true"></i>
   </summary>
   <div class="nt-body">{{ r.notice.body|urlize }}</div>

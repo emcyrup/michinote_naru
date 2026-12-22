@@ -2,7 +2,7 @@
 {% block title %}{{ day|date:'n月j日' }}の予定{% endblock %}
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:calendar' %}?ym={{ ym }}{% if request_tab %}&amp;tab=request{% endif %}" aria-label="カレンダーへもどる"><i class="bi bi-chevron-left"></i></a>{{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="badge rounded-pill" style="background:var(--brand);font-size:.7rem;">きょう</span>{% endif %}</div>
-{% if flash == 'made' %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ child.full_name }} さんの {{ day|date:'n月j日' }} の利用を申請しました。</div>
+{% if flash == 'made' %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ day|date:'n月j日' }}の利用を申請しました。</div>
 {% elif flash == 'skipped' %}<div class="alert alert-warning">この日は申請できませんでした（締め切りを過ぎたか、休業日か、すでに予定のある日です）。</div>{% endif %}
 {% if holiday %}<div class="fm-meta mb-2">{{ holiday }}</div>{% endif %}
 
@@ -14,7 +14,7 @@
 </div>
 
 {% if can_apply %}
-<form method="post" class="mt-3" id="day-apply" data-confirm="{{ child.full_name }} さんの {{ day|date:'n月j日' }}（{{ weekday }}）の利用を申請します。よろしいですか？">
+<form method="post" class="mt-3" id="day-apply" data-confirm="{{ day|date:'n月j日' }}（{{ weekday }}）の利用を申請します。よろしいですか？">
   {% csrf_token %}
   <button type="submit" class="fm-btn"><i class="bi bi-calendar-plus me-1"></i>利用する</button>
 </form>

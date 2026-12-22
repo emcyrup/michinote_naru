@@ -1,12 +1,38 @@
 {% extends 'familyapp/base.html' %}
 {% block title %}連絡帳 {{ facility.name }}より — {{ day|date:'n月j日' }}{% endblock %}
+{% block extra_css %}
+<style>
+  .bk-photos { display: grid; gap: 8px; }
+  .bk-photos.is-1 { grid-template-columns: 1fr; }
+  .bk-photos.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bk-photos.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bk-photo-btn { display: block; width: 100%; padding: 0; border: 1px solid #d8d2c6; border-radius: 10px; overflow: hidden; background: #f4f1ea; cursor: pointer; }
+  .bk-photo-btn img { display: block; width: 100%; }
+  .bk-photos.is-1 .bk-photo-btn img { height: auto; max-height: 420px; object-fit: contain; background: #f4f1ea; }
+  .bk-photos.is-2 .bk-photo-btn img, .bk-photos.is-3 .bk-photo-btn img { aspect-ratio: 1; object-fit: cover; }
+  dialog.bk-lightbox { border: 0; padding: 16px; margin: 0; width: 100%; max-width: 100%; height: 100%; max-height: 100%; background: transparent; overflow: hidden; }
+  dialog.bk-lightbox[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  dialog.bk-lightbox::backdrop { background: rgba(0,0,0,.88); }
+  dialog.bk-lightbox img { max-width: 100%; max-height: calc(100dvh - 80px); object-fit: contain; border-radius: 6px; }
+  .bk-lightbox-close { align-self: flex-end; border: 0; border-radius: 999px; background: rgba(255,255,255,.2); color: #fff; padding: 8px 18px; font-weight: 700; font-size: .95rem; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:home' %}" aria-label="もどる"><i class="bi bi-chevron-left"></i></a>連絡帳　{{ facility.name }}より</div>
 {% include 'familyapp/_book_day_nav.html' %}
 
 {% if book %}
 <div class="fm-card">
-  <div class="fm-text">{{ book.body }}</div>
+  {% if book.body %}<div class="fm-text">{{ book.body }}</div>{% endif %}
+  {% if photos %}
+  <div class="bk-photos is-{{ photos|length }}{% if book.body %} mt-3{% endif %}">
+    {% for p in photos %}
+    <button type="button" class="bk-photo-btn" data-photo-src="{% url 'familyapp:book_photo' p.pk %}" aria-label="写真{{ forloop.counter }}を拡大する">
+      <img src="{% url 'familyapp:book_photo' p.pk %}" alt="連絡帳の写真{{ forloop.counter }}" loading="lazy">
+    </button>
+    {% endfor %}
+  </div>
+  {% endif %}
   <div class="fm-meta mt-3">{{ book.sent_at|date:'n/j H:i' }} {{ facility.name }}より</div>
 </div>
 <div class="text-center mt-3" id="fm-read" data-book="{{ book.pk }}" data-read="{{ book.is_read|yesno:'1,0' }}">
@@ -18,6 +44,34 @@
   </form>
   {% endif %}
 </div>
+{% if photos %}
+<dialog class="bk-lightbox" id="bk-lightbox" aria-label="写真の拡大表示">
+  <button type="button" class="bk-lightbox-close" id="bk-lightbox-close"><i class="bi bi-x-lg me-1" aria-hidden="true"></i>閉じる</button>
+  <img id="bk-lightbox-img" alt="連絡帳の写真（拡大）">
+</dialog>
+<script>
+(function () {
+  var box = document.getElementById('bk-lightbox');
+  var img = document.getElementById('bk-lightbox-img');
+  var closeBtn = document.getElementById('bk-lightbox-close');
+  var lastBtn = null;
+  [].forEach.call(document.querySelectorAll('.bk-photo-btn'), function (btn) {
+    btn.addEventListener('click', function () {
+      lastBtn = btn;
+      img.src = btn.getAttribute('data-photo-src');
+      box.showModal();
+      closeBtn.focus();
+    });
+  });
+  closeBtn.addEventListener('click', function () { box.close(); });
+  box.addEventListener('click', function (e) { if (e.target === box) box.close(); });
+  box.addEventListener('close', function () {
+    img.removeAttribute('src');
+    if (lastBtn) { lastBtn.focus(); lastBtn = null; }
+  });
+})();
+</script>
+{% endif %}
 {% else %}
 <div class="fm-card text-center text-muted">この日の連絡帳はありません。</div>
 {% endif %}

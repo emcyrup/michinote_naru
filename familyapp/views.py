@@ -7,7 +7,7 @@ family/accounts.py・services.py・yotei.py・notices.py の関数を通す（do
 import datetime
 
 from django.core.exceptions import ValidationError
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -17,7 +17,7 @@ from django.views import View
 
 from facilities.models import Facility
 from family import accounts, notices, services, yotei
-from family.models import ContactBook, FamilyMessage, ParentNote
+from family.models import ContactBook, ContactBookPhoto, FamilyMessage, ParentNote
 from schedules import jisseki_rules
 from schedules.daylist import WEEK_JP, day_nav, parse_day
 
@@ -335,8 +335,9 @@ class BookFromView(FamilyView):
         books = ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, status=ContactBook.STATUS_SENT)
         book_days = list(books.values_list('date', flat=True))
         unread_days = sorted(d.isoformat() for d in books.filter(read_at__isnull=True).values_list('date', flat=True))
+        book = books.filter(date=day).first()
         return self.page('familyapp/book_from.html', **day_nav(day),
-                         book=books.filter(date=day).first(),
+                         book=book, photos=services.book_photos(book),
                          marked_days=_book_calendar_marks(self.facility, self.child, book_days),
                          unread_days=unread_days, read_on_open=BOOK_READ_ON_OPEN)
 
@@ -356,21 +357,41 @@ class BookFromView(FamilyView):
         return redirect(f'{reverse("familyapp:book_from")}?date={book.date.isoformat()}')
 
 
+class BookPhotoView(FamilyView):
+    """連絡帳（事業所より）の写真を配信する（ログイン中・自分の子の送信済み連絡帳だけ）。"""
+
+    def get(self, request, pk):
+        photo = (ContactBookPhoto.objects.select_related('book')
+                 .filter(pk=pk, facility=self.facility, book__facility=self.facility,
+                         book__beneficiary__in=self.children, book__status=ContactBook.STATUS_SENT).first())
+        if photo is None or not photo.image or not photo.image.name:
+            raise Http404
+        try:
+            fh = photo.image.open('rb')
+        except (FileNotFoundError, OSError):
+            raise Http404 from None
+        resp = FileResponse(fh, content_type='image/jpeg')
+        resp['X-Content-Type-Options'] = 'nosniff'
+        resp['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        return resp
+
+
 class BookToView(FamilyView):
     """連絡帳（保護者より）：その日の子どもの様子・伝えたいことを書いて送る。←→ で前の日・次の日、日付/カレンダーから移動"""
     template_name = 'familyapp/book_to.html'
 
     def context(self, day, **extra):
-        notes = ParentNote.objects.filter(facility=self.facility, beneficiary=self.child, date=day).order_by('created_at')
+        notes = list(ParentNote.objects.filter(facility=self.facility, beneficiary=self.child, date=day).order_by('created_at'))
         note_days = list(ParentNote.objects.filter(facility=self.facility, beneficiary=self.child).values_list('date', flat=True))
         return {**day_nav(day), 'notes': notes, 'writable': services.note_writable(day),
+                'show_form': bool(extra.get('error')) or extra.get('add', False) or not notes,
                 'body_max': ParentNote.BODY_MAX,
                 'marked_days': _book_calendar_marks(self.facility, self.child, note_days),
                 'unread_days': [], **extra}
 
     def get(self, request):
         day = parse_day(request.GET.get('date'))
-        return self.page(self.template_name, **self.context(day, sent=request.GET.get('sent') == '1'))
+        return self.page(self.template_name, **self.context(day, add=request.GET.get('add') == '1'))
 
     def post(self, request):
         day = parse_day(request.POST.get('date'))
@@ -380,7 +401,7 @@ class BookToView(FamilyView):
         if not body:
             return self.page(self.template_name, status=400, **self.context(day, error='内容を書いてください。'))
         services.add_parent_note(self.facility, self.child, self.guardian, day, body)
-        return redirect(f'{reverse("familyapp:book_to")}?date={day.isoformat()}&sent=1')
+        return redirect(f'{reverse("familyapp:book_to")}?date={day.isoformat()}')
 
 
 # ---------------------------------------------------------------- 欠席連絡・その他の連絡
@@ -403,7 +424,7 @@ class ContactFormView(FamilyView):
         for m in sent:
             key = (m.target_date.year, m.target_date.month)
             if not sent_months or (sent_months[-1]['year'], sent_months[-1]['month']) != key:
-                label = f'{key[1]}月の連絡' if key[0] == first.year else f'{key[0]}年{key[1]}月の連絡'
+                label = f'{key[0]}年{key[1]}月の連絡'
                 sent_months.append({'year': key[0], 'month': key[1], 'label': label, 'items': []})
             sent_months[-1]['items'].append(m)
         return {'kind': self.kind, 'is_absence': self.kind == FamilyMessage.KIND_ABSENCE, 'today': first, 'last_day': last,

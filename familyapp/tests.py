@@ -217,15 +217,170 @@ class ScreenTests(FamilyAppTestCase):
         finally:
             views.BOOK_READ_ON_OPEN = old
 
+    def test_book_from_photos_and_access_control(self):
+        import io
+        import os
+        import shutil
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+
+        def make_jpg(name, color):
+            buf = io.BytesIO()
+            Image.new('RGB', (400, 300), color).save(buf, 'JPEG')
+            return SimpleUploadedFile(name, buf.getvalue(), content_type='image/jpeg')
+
+        with override_settings(MEDIA_ROOT=media):
+            book, _ = services.save_book(
+                self.f, self.taro, self.today, '写真つきの連絡帳です。', self.staff, send=True,
+                new_photos=[make_jpg('a.jpg', (200, 100, 50)), make_jpg('b.jpg', (50, 120, 200))])
+            p1, p2 = services.book_photos(book)
+            u1 = reverse('familyapp:book_photo', args=[p1.pk])
+            u2 = reverse('familyapp:book_photo', args=[p2.pk])
+            r = self.client.get(reverse('familyapp:book_from'))
+            html = r.content.decode()
+            self.assertIn(u1, html)
+            self.assertIn(u2, html)
+            self.assertLess(html.index(u1), html.index(u2))
+            self.assertNotIn('/media/', html)
+            self.assertIn('<dialog class="bk-lightbox" id="bk-lightbox"', html)
+
+            # ログイン中の保護者が自分の子の送信済み写真を取得できる（GET / HEAD）
+            img_r = self.client.get(u1)
+            try:
+                self.assertEqual(img_r.status_code, 200)
+                self.assertEqual(img_r['Content-Type'], 'image/jpeg')
+                self.assertEqual(img_r['Cache-Control'], 'no-store')
+                self.assertEqual(img_r['X-Content-Type-Options'], 'nosniff')
+                self.assertIn('sandbox', img_r['Content-Security-Policy'])
+                data = b''.join(img_r.streaming_content)
+                self.assertTrue(data.startswith(b'\xff\xd8'))
+            finally:
+                img_r.close()
+            head_r = self.client.head(u1)
+            try:
+                self.assertEqual(head_r.status_code, 200)
+                self.assertEqual(head_r['Content-Type'], 'image/jpeg')
+                self.assertEqual(head_r['Cache-Control'], 'no-store')
+            finally:
+                head_r.close()
+
+            # 下書きの連絡帳の写真は見せない
+            draft, _ = services.save_book(
+                self.f, self.taro, self.today - datetime.timedelta(days=1), '下書き', self.staff, send=False,
+                new_photos=[make_jpg('d.jpg', (10, 20, 30))])
+            draft_photo = services.book_photos(draft)[0]
+            self.assertEqual(self.client.get(reverse('familyapp:book_photo', args=[draft_photo.pk])).status_code, 404)
+
+            # よその子の送信済み連絡帳の写真は見せない
+            theirs, _ = services.save_book(
+                self.f, self.jiro, self.today, 'よその子', self.staff, send=True,
+                new_photos=[make_jpg('t.jpg', (80, 90, 100))])
+            their_photo = services.book_photos(theirs)[0]
+            self.assertEqual(self.client.get(reverse('familyapp:book_photo', args=[their_photo.pk])).status_code, 404)
+
+            # 別事業所の送信済み連絡帳の写真は見せない
+            f2 = Facility.objects.create(name='よその事業所', use_family_page=True, home_icons=True, use_line=False)
+            staff2 = StaffAccount.objects.create_user('fa_other_admin', password='pw12345678', facility=f2, role=StaffAccount.ROLE_ADMIN)
+            other_kid = Beneficiary.objects.create(
+                facility=f2, last_name='別', first_name='子', last_name_kana='べつ', first_name_kana='こ',
+                date_of_birth=datetime.date(2016, 4, 1))
+            other_fac_book, _ = services.save_book(
+                f2, other_kid, self.today, '別事業所', staff2, send=True,
+                new_photos=[make_jpg('o.jpg', (90, 80, 70))])
+            other_fac_photo = services.book_photos(other_fac_book)[0]
+            self.assertEqual(self.client.get(reverse('familyapp:book_photo', args=[other_fac_photo.pk])).status_code, 404)
+
+            # 本文なし・写真 3 枚（.is-3）の表示
+            day_3 = self.today - datetime.timedelta(days=2)
+            book_3, _ = services.save_book(
+                self.f, self.taro, day_3, '', self.staff, send=True,
+                new_photos=[make_jpg(f'p{i}.jpg', (i * 50, 100, 150)) for i in range(3)])
+            r3 = self.client.get(f'{reverse("familyapp:book_from")}?date={day_3.isoformat()}')
+            html3 = r3.content.decode()
+            self.assertNotIn('<div class="fm-text">', html3)
+            self.assertIn('bk-photos is-3', html3)
+            self.assertIn('<dialog class="bk-lightbox" id="bk-lightbox"', html3)
+            for p in services.book_photos(book_3):
+                self.assertIn(reverse('familyapp:book_photo', args=[p.pk]), html3)
+
+            # きょうだい・本文なし写真 1 枚（.is-1）は閲覧でき、紐付け解除後は 404
+            hana_book, _ = services.save_book(
+                self.f, self.hana, self.today, '', self.staff, send=True,
+                new_photos=[make_jpg('h.jpg', (150, 60, 120))])
+            hana_photo = services.book_photos(hana_book)[0]
+            hana_url = reverse('familyapp:book_photo', args=[hana_photo.pk])
+            self.pick(self.hana)
+            rh = self.client.get(reverse('familyapp:book_from'))
+            htmlh = rh.content.decode()
+            self.assertNotIn('<div class="fm-text">', htmlh)
+            self.assertIn('bk-photos is-1', htmlh)
+            self.assertIn(hana_url, htmlh)
+            self.pick(self.taro)
+            hr = self.client.get(hana_url)
+            try:
+                self.assertEqual(hr.status_code, 200)
+            finally:
+                hr.close()
+            accounts.unlink_guardian(self.mother_hana)
+            self.assertEqual(self.client.get(hana_url).status_code, 404)
+
+            # 実ファイルが無い場合は 404（500 にしない）
+            os.remove(p2.image.path)
+            self.assertEqual(self.client.get(u2).status_code, 404)
+
+            # アカウント停止後はログイン画面へ
+            accounts.set_active(self.account, False)
+            stopped = self.client.get(u1)
+            self.assertEqual(stopped.status_code, 302)
+            self.assertTrue(stopped['Location'].startswith(reverse('familyapp:login')))
+            self.assertEqual(stopped['Cache-Control'], 'no-store')
+
+            # 未ログイン時はログイン画面へ
+            accounts.set_active(self.account, True)
+            self.client.post(reverse('familyapp:logout'))
+            unauth = self.client.get(u1)
+            self.assertEqual(unauth.status_code, 302)
+            self.assertTrue(unauth['Location'].startswith(reverse('familyapp:login')))
+            self.assertEqual(unauth['Cache-Control'], 'no-store')
+
     # ---- 連絡帳（保護者より）
     def test_book_to(self):
         url = reverse('familyapp:book_to')
+        r = self.client.get(url)
+        self.assertContains(r, 'id="fm-note"')
+        self.assertNotContains(r, 'id="fm-note" hidden')
+        self.assertNotContains(r, '追加で連絡する')
+
         r = self.client.post(url, {'date': self.today.isoformat(), 'body': ' 朝ごはんをよく食べました。 '})
-        self.assertRedirects(r, f'{url}?date={self.today.isoformat()}&sent=1')
+        self.assertRedirects(r, f'{url}?date={self.today.isoformat()}')
         note = ParentNote.objects.get()
         self.assertEqual((note.beneficiary, note.body, note.account), (self.taro, '朝ごはんをよく食べました。', self.account))
-        self.assertContains(self.client.get(url), '朝ごはんをよく食べました。')
-        self.assertEqual(self.client.post(url, {'date': self.today.isoformat(), 'body': '  '}).status_code, 400)
+        sent_at = timezone.localtime(note.created_at).strftime('%-m/%-d %H:%M')
+        r = self.client.get(url)
+        self.assertContains(r, '朝ごはんをよく食べました。')
+        self.assertNotContains(r, '送りました。')
+        self.assertContains(r, 'fm-state ok')
+        self.assertContains(r, 'bi-check-circle-fill')
+        self.assertContains(r, '送信済み')
+        self.assertContains(r, f'<div class="fm-meta mt-2">{sent_at}</div>')
+        self.assertNotContains(r, '見本 母')
+        self.assertContains(r, 'id="fm-add-btn"')
+        self.assertContains(r, '追加で連絡する')
+        self.assertContains(r, 'id="fm-note" hidden')
+
+        r = self.client.get(f'{url}?date={self.today.isoformat()}&add=1')
+        self.assertContains(r, 'id="fm-note"')
+        self.assertNotContains(r, 'id="fm-note" hidden')
+        self.assertNotContains(r, 'id="fm-add-btn"')
+
+        err = self.client.post(url, {'date': self.today.isoformat(), 'body': '  '})
+        self.assertEqual(err.status_code, 400)
+        self.assertContains(err, 'id="fm-note"', status_code=400)
+        self.assertNotContains(err, 'id="fm-note" hidden', status_code=400)
         old = self.today - datetime.timedelta(days=services.NOTE_BACK_DAYS + 1)
         self.assertEqual(self.client.post(url, {'date': old.isoformat(), 'body': '古い日'}).status_code, 400)
         self.assertEqual(ParentNote.objects.count(), 1)
@@ -248,6 +403,10 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, '下記の連絡を送りました。')
         self.assertContains(r, '熱があります', count=2)
         self.assertContains(r, '病欠', count=2)
+        self.assertNotContains(r, 'に送信')
+        self.assertNotContains(r, '見本 母')
+        for m in rows:
+            self.assertContains(r, f'<div class="small text-muted">{timezone.localtime(m.created_at).strftime("%-m/%-d %H:%M")}</div>')
         self.assertEqual(list(r.context['made']), list(rows))
         self.assertContains(r, f'href="{url}">追加で連絡する')
         self.assertNotContains(r, 'id="fm-form"')
@@ -266,8 +425,10 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, '確認済み')
         self.assertContains(r, '未確認')
         self.assertContains(r, 'これまでに送った連絡</div>')
-        self.assertContains(r, 'に送信</div>', count=2)
+        self.assertNotContains(r, 'に送信')
         self.assertNotContains(r, '見本 母')
+        for m in rows:
+            self.assertContains(r, f'<div class="small text-muted">{timezone.localtime(m.created_at).strftime("%-m/%-d %H:%M")}</div>')
 
     def test_absence_receipt_separates_skipped_days(self):
         url = reverse('familyapp:absence')
@@ -290,7 +451,10 @@ class ScreenTests(FamilyAppTestCase):
         r = self.client.get(response.url)
         self.assertContains(r, '下記の連絡を送りました。')
         self.assertContains(r, '16:45自宅送り', count=1)
-        self.assertContains(r, 'に送信（見本 母')
+        self.assertNotContains(r, 'に送信')
+        self.assertNotContains(r, '見本 母')
+        latest = FamilyMessage.objects.get(body='16:45自宅送り')
+        self.assertContains(r, f'<div class="small text-muted">{timezone.localtime(latest.created_at).strftime("%-m/%-d %H:%M")}</div>')
         self.assertContains(r, f'href="{url}">追加で連絡する')
         for text in ('同じ日の前の連絡', '職員が確認すると', 'id="fm-form"', 'これまでに送った連絡', '<details'):
             self.assertNotContains(r, text)
@@ -298,7 +462,7 @@ class ScreenTests(FamilyAppTestCase):
         self.assertContains(r, 'id="fm-step1"')
         self.assertContains(r, '同じ日の前の連絡')
         self.assertContains(r, 'これまでに送った連絡</div>')
-        self.assertContains(r, 'に送信</div>', count=2)
+        self.assertNotContains(r, 'に送信')
         self.assertNotContains(r, '見本 母')
         self.assertNotContains(r, '追加で連絡する')
 
@@ -327,9 +491,11 @@ class ScreenTests(FamilyAppTestCase):
             target_date=prev_day, sent_on=prev_day, body='先月の連絡', sender_name='見本 母')
         r = self.client.get(reverse('familyapp:message'))
         html = r.content.decode()
-        now_label = f'{self.today.month}月の連絡'
-        prev_label = f'{prev_day.month}月の連絡' if prev_day.year == self.today.year else f'{prev_day.year}年{prev_day.month}月の連絡'
+        now_label = f'{self.today.year}年{self.today.month}月の連絡'
+        prev_label = f'{prev_day.year}年{prev_day.month}月の連絡'
         self.assertContains(r, '<details class="fm-month">')
+        self.assertContains(r, f'<span>{now_label}</span>')
+        self.assertContains(r, f'<span>{prev_label}</span>')
         self.assertLess(html.index(now_label), html.index(prev_label))
 
         # 連絡帳（保護者より）のカレンダー：来所日（欠席を除く）に印が付き、よその子は付かない
@@ -368,7 +534,9 @@ class ScreenTests(FamilyAppTestCase):
         self.assertEqual(list(ScheduledVisit.objects.filter(beneficiary=self.taro).values_list('date', flat=True)), [day])
         req = UseRequest.objects.get()
         self.assertEqual((req.beneficiary, req.account), (self.taro, self.account))
-        self.assertContains(self.client.get(f'{url}?ym={ym}&done=1'), '利用日を申請しました')
+        r_done = self.client.get(f'{url}?ym={ym}&done=1')
+        self.assertContains(r_done, '利用日を申請しました：')
+        self.assertNotContains(r_done, '見本 太郎 さんの')
 
     # ---- 利用日申請：利用曜日の選び漏れ（2026-11-25 成の要望）
     def test_regular_weekday_days_must_be_decided(self):
@@ -478,13 +646,16 @@ class ScreenTests(FamilyAppTestCase):
         url = reverse('familyapp:calendar_day', args=[day.isoformat()])
         r = self.client.get(url)
         self.assertContains(r, '利用する')
+        self.assertNotContains(r, '見本 太郎 さんの')
+        self.assertContains(r, f'data-confirm="{day.month}月{day.day}日（')
         self.assertNotContains(r, '利用の予定はありません')
         r = self.client.post(url)
         self.assertRedirects(r, url + '?done=1', fetch_redirect_response=False)
         self.assertEqual(list(ScheduledVisit.objects.filter(beneficiary=self.taro).values_list('date', flat=True)), [day])
         self.assertEqual(UseRequest.objects.get().account, self.account)
         r = self.client.get(url + '?done=1')
-        self.assertContains(r, '利用を申請しました')
+        self.assertContains(r, f'{day.month}月{day.day}日の利用を申請しました。')
+        self.assertNotContains(r, '見本 太郎 さんの')
         self.assertNotContains(r, '利用の予定')
         self.assertNotContains(r, '>利用する<')
         # もう一度押しても、増えない
@@ -630,7 +801,7 @@ class ScreenTests(FamilyAppTestCase):
             notices.send(n, self.staff)
             return n
         send('ふるいお知らせ')
-        send('あたらしいお知らせ')
+        newer = send('あたらしいお知らせ')
         send('よその子だけのお知らせ', [self.jiro])
         Notice.objects.create(facility=self.f, title='下書きのお知らせ', body='x', created_by=self.staff)
         self.assertContains(self.client.get(reverse('familyapp:home')), 'まだ読んでいないもの 2 件')
@@ -638,6 +809,11 @@ class ScreenTests(FamilyAppTestCase):
         body = r.content.decode()
         self.assertContains(r, '<details class="nt-card')
         self.assertContains(r, '<summary class="nt-sum">')
+        local_sent = timezone.localtime(newer.sent_at)
+        week_jp = ('月', '火', '水', '木', '金', '土', '日')[local_sent.weekday()]
+        sent_label = f'{local_sent.year}年{local_sent.month}月{local_sent.day}日（{week_jp}）{local_sent:%H:%M}'
+        self.assertContains(r, f'<div class="fm-meta mt-1">{sent_label}</div>')
+        self.assertNotContains(r, '見本の事業所より')
         self.assertLess(body.index('あたらしいお知らせ'), body.index('ふるいお知らせ'))
         self.assertNotContains(r, 'よその子だけのお知らせ')
         self.assertNotContains(r, '下書きのお知らせ')
