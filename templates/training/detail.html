@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}{{ t.title }} — 研修{% endblock %}
+{% block page_title %}研修{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}{% include 'training/_style.html' %}{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="mb-2"><a href="{% url 'training:list' %}?year={{ t.year }}" class="small"><i class="bi bi-chevron-left"></i> {{ t.year }}年度の研修へ</a></div>
+
+  <div class="tr-card">
+    <div class="tr-sub">{{ t.year }}年度{% if t.month %}・{{ t.month }}月{% endif %}・{{ t.get_method_display }}{% if t.held_on %}・実施日 {{ t.held_on|date:'Y/n/j' }}{% endif %}</div>
+    <div class="tr-title" style="font-size:1.25rem;">{{ t.title }}</div>
+    {% if t.note %}<div class="tr-text mt-2">{{ t.note }}</div>{% endif %}
+    {% if t.url %}<a href="{{ t.url }}" target="_blank" rel="noopener noreferrer" class="tr-go mt-3" id="tr-link"><i class="bi bi-play-circle me-1"></i>{% if t.method == 'video' %}動画を見る{% else %}ページを開く{% endif %}<i class="bi bi-box-arrow-up-right ms-1" style="font-size:.8em;"></i></a>
+    <div class="tr-sub mt-1">別のタブで開きます。見終わったら、この画面に戻って「受講しました」を押してください。</div>{% endif %}
+    <div class="d-flex gap-2 flex-wrap mt-3">
+      <a href="{% url 'training:print' t.pk %}" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-printer me-1"></i>記録を印刷</a>
+      {% if can_manage %}<a href="{% url 'training:edit' t.pk %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil-square me-1"></i>研修の内容を直す</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="tr-card" id="tr-mine">
+    <div class="fw-bold mb-2">自分の受講{% if mine %} <span class="tr-state ok"><i class="bi bi-check-lg"></i> 受講済み（{{ mine.attended_on|date:'n/j' }}）</span>{% else %} <span class="tr-state">まだ</span>{% endif %}</div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="mine">
+      <div class="row g-2">
+        <div class="col-6 col-sm-4">
+          <label class="form-label small fw-semibold mb-1" for="tr-day">受けた日</label>
+          <input type="date" name="attended_on" id="tr-day" class="form-control" value="{% if mine %}{{ mine.attended_on|date:'Y-m-d' }}{% else %}{{ today|date:'Y-m-d' }}{% endif %}">
+        </div>
+        <div class="col-12">
+          <label class="form-label small fw-semibold mb-1" for="tr-note">感想・学んだこと（書かなくてもよい）</label>
+          <textarea name="note" id="tr-note" class="form-control" rows="3" maxlength="{{ note_max }}" placeholder="例：声かけの前に、まず子どもの様子を見ることを意識したい。">{% if mine %}{{ mine.note }}{% endif %}</textarea>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary mt-3 px-4" id="tr-done"><i class="bi bi-check2 me-1"></i>{% if mine %}保存する{% else %}受講しました{% endif %}</button>
+    </form>
+    {% if mine %}<form method="post" class="mt-2" onsubmit="return confirm('自分の受講の記録を取り消しますか？');">{% csrf_token %}<input type="hidden" name="action" value="mine_undo">
+      <button type="submit" class="btn btn-link btn-sm text-muted p-0">受講の記録を取り消す</button></form>{% endif %}
+  </div>
+
+  <div class="tr-card">
+    <div class="fw-bold mb-1">職員の受講（{{ done|length }} / {{ people|length }} 人）</div>
+    {% if todo %}<div class="small mb-2" style="color:#b3261e;"><i class="bi bi-exclamation-triangle-fill"></i> まだの人：{% for p in todo %}{{ p.staff }}{% if not forloop.last %}・{% endif %}{% endfor %}</div>
+    {% else %}<div class="small mb-2" style="color:#1e6b33;"><i class="bi bi-check-circle-fill"></i> 全員が受講済みです。</div>{% endif %}
+    {% if can_manage %}
+    <form method="post" id="tr-all">{% csrf_token %}<input type="hidden" name="action" value="all">
+      <div class="small text-muted mb-2">みんなで受けた研修は、ここでまとめて印を付けられます。日付を空けた人には、下の「受けた日」が入ります。</div>
+      <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+        <label class="small fw-semibold mb-0" for="tr-all-day">受けた日</label>
+        <input type="date" name="day" id="tr-all-day" class="form-control form-control-sm" style="width:auto;" value="{% if t.held_on %}{{ t.held_on|date:'Y-m-d' }}{% else %}{{ today|date:'Y-m-d' }}{% endif %}">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="tr-check-all">全員に印</button>
+      </div>
+      <ul class="tr-people">
+        {% for p in people %}{% if not p.gone %}
+        <li><input type="checkbox" name="on_{{ p.staff.pk }}" id="tr-on-{{ p.staff.pk }}" value="1"{% if p.att %} checked{% endif %} aria-label="{{ p.staff }} 受講済み">
+          <label class="n mb-0" for="tr-on-{{ p.staff.pk }}">{{ p.staff }}</label>
+          <input type="date" name="day_{{ p.staff.pk }}" value="{% if p.att %}{{ p.att.attended_on|date:'Y-m-d' }}{% endif %}" aria-label="{{ p.staff }} 受けた日">
+          {% if p.att.note %}<div class="memo">{{ p.att.note }}</div>{% endif %}</li>
+        {% else %}
+        <li><i class="bi bi-check-lg text-success"></i><span class="n">{{ p.staff }} <small class="text-muted fw-normal">（いまは在籍していません）</small></span><span class="tr-sub">{{ p.att.attended_on|date:'Y/n/j' }}</span></li>
+        {% endif %}{% endfor %}
+      </ul>
+      <button type="submit" class="btn btn-primary mt-3">受講の記録を保存する</button>
+    </form>
+    <script>
+    document.getElementById('tr-check-all').addEventListener('click', function () {
+      document.querySelectorAll('#tr-all input[type=checkbox]').forEach(function (c) { c.checked = true; });
+    });
+    </script>
+    {% else %}
+    <ul class="tr-people">
+      {% for p in people %}
+      <li>{% if p.att %}<i class="bi bi-check-lg text-success"></i>{% else %}<i class="bi bi-dash text-muted"></i>{% endif %}
+        <span class="n">{{ p.staff }}</span><span class="tr-sub">{% if p.att %}{{ p.att.attended_on|date:'Y/n/j' }}{% else %}まだ{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

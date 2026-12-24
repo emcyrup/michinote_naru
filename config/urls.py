@@ -26,6 +26,7 @@ urlpatterns = [
     path('reservations/', include('reservations.urls')),
     path('therapy/', include('therapy.urls')),
     path('minutes/', include('minutes.urls')),
+    path('training/', include('training.urls')),
     path('transport/', include('transport.urls')),
     path('surveys/', include('surveys.urls')),
     path('daily/', include('daily.urls')),
