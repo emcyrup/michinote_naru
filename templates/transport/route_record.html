@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block title %}送迎記録 {{ route.name }} — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}送迎記録{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}{% include 'transport/_route_style.html' %}
+<style>
+  .rr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 10px 2px; border-top: 1px solid #f0ece4; }
+  .rr-row:first-child { border-top: 0; }
+  .rr-row .n { font-weight: 700; overflow-wrap: anywhere; }
+  .rr-row small { display: block; font-weight: 400; color: #777; }
+  .rr-row input[type=time], .rr-top input[type=time] { width: 118px; font-size: 1.05rem; padding: 8px 6px; border: 1px solid #cfc8bb; border-radius: 10px; }
+  .rr-now { border: 1px solid #4d7ba8; background: #eef4fc; color: #23508f; border-radius: 10px; padding: 8px 12px; font-weight: 700; white-space: nowrap; }
+  .rr-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .rr-check { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 2px solid #e0c36a; background: #fffbe9; border-radius: 12px; margin-top: 12px; cursor: pointer; }
+  .rr-check input { width: 26px; height: 26px; flex: 0 0 auto; margin-top: 2px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="mb-2"><a href="{{ back }}" class="small"><i class="bi bi-chevron-left"></i> {{ route.date|date:'n月j日' }}の配車へ</a></div>
+  <form method="post" class="rt-form" id="rr-form">{% csrf_token %}
+    <div class="fw-bold" style="font-size:1.15rem;">{{ route.date|date:'n月j日（D）' }}　{{ direction_label }}「{{ route.name }}」</div>
+    <div class="rt-meta mb-3">
+      <span><i class="bi bi-truck"></i> {{ route.vehicle.name|default:'車両が未定' }}</span>
+      <span><i class="bi bi-person"></i> {{ route.driver.name|default:'運転手が未定' }}</span>
+      {% if route.attendant %}<span><i class="bi bi-person-plus"></i> 添乗 {{ route.attendant }}</span>{% endif %}
+      {% if route.depart_time %}<span><i class="bi bi-clock"></i> {{ route.depart_time|time:'H:i' }} 発の予定</span>{% endif %}
+    </div>
+
+    <div class="rr-top">
+      <label class="fw-bold mb-0" for="rr-depart">事業所を出た時刻</label>
+      <input type="time" name="actual_depart" id="rr-depart" value="{{ route.actual_depart|time:'H:i' }}">
+      <button type="button" class="rr-now" data-now="rr-depart">いま</button>
+    </div>
+
+    <div class="fw-bold mt-3 mb-1">{% if route.direction == 'pickup' %}乗った時刻{% else %}送り届けた時刻{% endif %}</div>
+    <div>
+      {% for s in stops %}
+      <div class="rr-row">
+        <span class="n">{{ forloop.counter }}. {{ s.beneficiary.full_name }} さん
+          <small>{% if s.time %}{{ s.time|time:'H:i' }} の予定{% endif %}{% if s.place %}・{{ s.place }}{% endif %}</small>
+          {% for t in s.parent_notes %}<small style="color:#8a3d00;">保護者より：{{ t }}</small>{% endfor %}</span>
+        <input type="time" name="a_{{ s.pk }}" id="rr-a-{{ s.pk }}" value="{{ s.actual_time|time:'H:i' }}" aria-label="{{ s.beneficiary.full_name }} の実際の時刻">
+        <button type="button" class="rr-now" data-now="rr-a-{{ s.pk }}">いま</button>
+      </div>
+      {% empty %}<div class="text-muted">乗る子が、まだいません。</div>
+      {% endfor %}
+    </div>
+
+    <div class="rr-top mt-3">
+      <label class="fw-bold mb-0" for="rr-return">事業所に戻った時刻</label>
+      <input type="time" name="actual_return" id="rr-return" value="{{ route.actual_return|time:'H:i' }}">
+      <button type="button" class="rr-now" data-now="rr-return">いま</button>
+    </div>
+
+    <label class="rr-check">
+      <input type="checkbox" name="checked" value="1"{% if route.checked_at %} checked{% endif %}>
+      <span><b>車内と忘れ物を確認しました</b><br><small class="text-muted">全員が降りたあと、座席の下・後ろの席まで見て、子どもと忘れ物が残っていないことを確かめます。{% if route.checked_at %}<br>{{ route.checked_at|date:'n/j H:i' }}{% if route.checked_by %}・{{ route.checked_by }}{% endif %} が確認{% endif %}</small></span>
+    </label>
+
+    <div class="rt-btns"><button type="submit" class="btn btn-primary" id="rr-save">送迎記録を保存する</button></div>
+  </form>
+</div>
+<script>
+document.querySelectorAll('.rr-now').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var d = new Date(), el = document.getElementById(b.dataset.now);
+    el.value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  });
+});
+</script>
+{% endblock %}

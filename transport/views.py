@@ -27,7 +27,8 @@ class TransportEnabledMixin(LoginRequiredMixin):
 
     def dispatch(self, request, *args, **kwargs):
         facility = getattr(request.user, 'facility', None)
-        if request.user.is_authenticated and not (facility is not None and facility.use_transport):
+        # アイコンのホームの事業所（成）は、設定を入れなくても「その他 → 送迎記録」から便ごとの配車を使える
+        if request.user.is_authenticated and not (facility is not None and (facility.use_transport or facility.home_icons)):
             messages.info(request, 'この事業所では送迎・配車を使わない設定になっています（施設設定の「使う機能」で変えられます）。')
             return redirect('facilities:dashboard')
         return super().dispatch(request, *args, **kwargs)
