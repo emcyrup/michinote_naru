@@ -56,8 +56,9 @@ class BookPhotoTests(Base):
         return ContactBook.objects.get(beneficiary=self.taro, date=self.today)
 
     def test_page_has_photo_parts(self):
-        html = self.sc.get(f'{self.url}?date={self.today.isoformat()}').content.decode()
-        for word in ('id="bk-ph"', 'data-max="3"', 'name="photos"', '写真を入れる', 'id="bk-ed"', 'js/book-photos.js', 'multipart/form-data'):
+        with self.settings(ANTHROPIC_API_KEY='x'):          # AI の書き方（区分・観点を追加）は、AI を使える事業所だけ
+            html = self.sc.get(f'{self.url}?date={self.today.isoformat()}').content.decode()
+        for word in ('id="bk-sec"', 'value="自由時間"', 'value="活動時間"', 'id="bk-point-add-btn"', '追加しますか', 'id="bk-ph"', 'data-max="3"', 'name="photos"', '写真を入れる', 'id="bk-ed"', 'js/book-photos.js', 'multipart/form-data'):
             self.assertIn(word, html)
 
     def test_send_with_photos_reencodes_and_shrinks(self):
@@ -108,16 +109,18 @@ class BookPhotoTests(Base):
         self.assertContains(res, '公園へ行きました。', status_code=400)          # 書いた文は残る
         self.assertFalse(ContactBook.objects.exists())
 
-    def test_changing_photos_resends(self):
+    def test_changing_photos_after_send_keeps_read(self):
         self.post(photos=[picture()])
         book = self.book()
         ContactBook.objects.filter(pk=book.pk).update(read_at=timezone.now())
         with mock.patch('line_integration.sending.push_text', return_value=(True, '')):
             res = self.sc.post(self.url, {'date': self.today.isoformat(), 'body': '公園へ行きました。', 'action': 'send'}, follow=True)
-        self.assertContains(res, '内容が変わっていないので')
+        self.assertContains(res, '内容は変わっていません')
         self.assertIsNotNone(self.book().read_at)
+        sent_at = self.book().sent_at
         self.post(photos=[picture('b.jpg')])
-        self.assertIsNone(self.book().read_at)                      # 写真が変わったら、確認は付け直し
+        self.assertIsNotNone(self.book().read_at)                   # 写真を変えても、確認と送信した日時はそのまま
+        self.assertEqual(self.book().sent_at, sent_at)
         self.assertEqual(self.book().photos.count(), 2)
 
     def test_other_facility_photo_is_not_deleted(self):
@@ -167,14 +170,13 @@ class NoLineWordsTests(Base):
         self.assertContains(res, '連絡帳を送信しました。')
         self.assertNotContains(res, '保護者の LINE')
         self.assertNotContains(res, 'LINE につながっている')
-        html = self.sc.get(self.book_url).content.decode()           # 送り直すの説明にも出ない
-        self.assertIn('保護者の確認は付け直しになります。', html)
+        html = self.sc.get(self.book_url).content.decode()           # 更新するの説明にも出ない
+        self.assertIn('保護者への知らせも出ません', html)
         self.assertNotIn('LINE でもう一度', html)
         with_line = self.sc.get(reverse('family:staff_notice_new'))
         self.f.line_channel_access_token = 'tok-a'
         self.f.save(update_fields=['line_channel_access_token'])
         self.assertContains(self.sc.get(reverse('family:staff_notice_new')), 'notify_line')     # LINE を使う事業所には出る
-        self.assertContains(self.sc.get(self.book_url), 'LINE でもう一度')
 
 
 class BookEditingTests(Base):

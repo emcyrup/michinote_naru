@@ -540,6 +540,7 @@ class StaffBookEditView(LoginRequiredMixin, View):
                 'line_linked': self.child.guardians.filter(line_linked=True).exists(),
                 'line_on': services.line_ready(self.facility),
                 'photos': services.book_photos(book), 'photo_max': services.BOOK_PHOTO_MAX,
+                'point_max': 10,
                 'edit_kind': concurrency.book_kind(self.day),
                 'version': concurrency.version_token(book),
                 'journal_text': journal_text, 'body_max': ContactBook.BODY_MAX,
@@ -571,7 +572,7 @@ class StaffBookEditView(LoginRequiredMixin, View):
                 # 送信済みの連絡帳は、保存だけでは書き換えない（保護者に見えている文が、知らせなしに変わらないように）
                 if ContactBook.objects.filter(facility=self.facility, beneficiary=self.child, date=self.day,
                                               status=ContactBook.STATUS_SENT).exists():
-                    messages.info(request, '送信済みの連絡帳は「送り直す」で差し替えてください（下書きとしては保存していません）。')
+                    messages.info(request, '送信済みの連絡帳は「更新する」で差し替えてください（下書きとしては保存していません）。')
                 else:
                     services.save_book(self.facility, self.child, self.day, body, request.user, send=False, **photos)
                     messages.success(request, '下書きを保存しました（保護者にはまだ見えません）。')
@@ -591,8 +592,10 @@ class StaffBookEditView(LoginRequiredMixin, View):
                 else:
                     text += '公式 LINE につながっている保護者がいないので、LINE での知らせは送っていません。'
             messages.success(request, text)
+        elif book.was_changed:
+            messages.success(request, f'{self.child.full_name} さんの連絡帳を更新しました（保護者の画面の文も変わります。送信した日時と保護者の確認は、そのままです）。')
         else:
-            messages.info(request, '内容が変わっていないので、送り直していません。')
+            messages.info(request, '内容は変わっていません。')
         return redirect(f'{reverse("family:staff_book")}?date={self.day.isoformat()}')
 
 

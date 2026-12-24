@@ -33,6 +33,13 @@
   .bk-vp button { border: 1px solid #cfc8bb; background: #fff; border-radius: 999px; padding: 4px 14px; font-weight: 700; }
   .bk-vp button.on-yes { background: #e3f3e6; border-color: #1e6b33; color: #1e6b33; }
   .bk-vp button.on-no { background: #fde8e6; border-color: #b3261e; color: #b3261e; }
+  .bk-vp button.rm { border: 0; background: none; color: #999; padding: 4px 6px; font-weight: 400; }
+  .bk-point-add { display: flex; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #d9cdef; }
+  .bk-sec { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 10px; }
+  .bk-sec-t { font-size: .82rem; font-weight: 700; color: #6b655c; flex: 1 0 100%; }
+  .bk-sec label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #d8d2c6; border-radius: 999px; background: #fff; cursor: pointer; font-weight: 700; font-size: .9rem; margin: 0; }
+  .bk-sec label:has(input:checked) { background: #f6f1ff; border-color: #8a6cc4; color: #5a3c99; }
+  .bk-sec small { flex: 1 0 100%; color: #8a8378; font-size: .76rem; }
   .bk-ph { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eee9e0; }
   .bk-ph-head { font-size: .82rem; font-weight: 700; color: #6b655c; margin-bottom: 6px; }
   .bk-ph-head small { display: block; }
@@ -106,6 +113,13 @@
       <label><input type="radio" name="mode" value="free" form="bk-none"> <span>文章作成<small>自由に書きます</small></span></label>
     </div>
     {% if ai_ok %}
+    <div class="bk-sec" id="bk-sec" hidden role="radiogroup" aria-label="どの時間の記録か">
+      <span class="bk-sec-t">どの時間の記録ですか</span>
+      <label><input type="radio" name="bk_sec" value="" form="bk-none" checked> 分けない</label>
+      <label><input type="radio" name="bk_sec" value="自由時間" form="bk-none"> 自由時間</label>
+      <label><input type="radio" name="bk_sec" value="活動時間" form="bk-none"> 活動時間</label>
+      <small>自由時間・活動時間を選ぶと、できた文は【自由時間】【活動時間】の見出しを付けて、下の文に足します。</small>
+    </div>
     <div class="bk-panel" data-panel="memo" hidden>
       <label class="f" for="bk-memo">メモ（単語でよい）</label>
       <textarea id="bk-memo" class="form-control" rows="3" maxlength="1000" placeholder="例：公園 すべり台 何回も 笑顔 おやつ完食" form="bk-none"></textarea>
@@ -117,6 +131,10 @@
       <div class="d-flex gap-2"><input type="text" id="bk-activity" class="form-control" maxlength="100" placeholder="例：公園で散歩・クッキー作り" form="bk-none">
         <button type="button" class="bk-ai-go sub flex-shrink-0" data-go="points"><i class="bi bi-stars"></i> 観点を出す</button></div>
       <div id="bk-points" class="mt-2"></div>
+      <div id="bk-point-add" class="bk-point-add" hidden>
+        <input type="text" id="bk-point-new" class="form-control" maxlength="40" placeholder="足す観点" form="bk-none" aria-label="足す観点">
+        <button type="button" class="bk-ai-go sub flex-shrink-0" id="bk-point-add-btn"><i class="bi bi-plus-lg"></i> 観点を追加</button>
+      </div>
       <div id="bk-eval-more" hidden>
         <label class="f mt-2" for="bk-eval-memo">ほかに伝えたいこと（あれば）</label>
         <textarea id="bk-eval-memo" class="form-control" rows="2" maxlength="1000" placeholder="例：おやつ完食" form="bk-none"></textarea>
@@ -144,9 +162,9 @@
     {% if line_on and not line_linked %}<div class="bk-meta mt-2"><i class="bi bi-info-circle"></i> この子の保護者は、まだ公式 LINE につながっていません。送信しても、保護者が保護者ページを開けるようになるまで読まれません。</div>{% endif %}
     <div class="d-flex gap-2 justify-content-end flex-wrap mt-3">
       {% if not book or not book.is_sent %}<button type="submit" name="action" value="draft" class="btn btn-outline-secondary">下書き保存</button>{% endif %}
-      <button type="submit" name="action" value="send" class="btn btn-primary px-4" id="bk-send"><i class="bi bi-send me-1"></i>{% if book and book.is_sent %}送り直す{% else %}送信{% endif %}</button>
+      <button type="submit" name="action" value="send" class="btn btn-primary px-4" id="bk-send"><i class="bi bi-send me-1"></i>{% if book and book.is_sent %}更新する{% else %}送信{% endif %}</button>
     </div>
-    {% if book and book.is_sent %}<div class="bk-meta mt-2 text-end">送り直すと、保護者ページの文が差し替わり、保護者の確認は付け直しになります{% if line_on %}（LINE でもう一度知らせます）{% endif %}。</div>{% endif %}
+    {% if book and book.is_sent %}<div class="bk-meta mt-2 text-end">更新すると、保護者の画面の文と写真が差し替わります。送信した日時と保護者の確認はそのままで、保護者への知らせも出ません。</div>{% endif %}
     </div>
   </form>
 </div>
@@ -191,6 +209,7 @@
   var label = document.getElementById('bk-body-label'), points = [];
   function showMode(mode) {
     form.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.dataset.panel !== mode; });
+    var sec = document.getElementById('bk-sec'); if (sec) sec.hidden = !(mode === 'memo' || mode === 'eval');
     var bodyEl = document.getElementById('bk-body');
     wrap.hidden = !(mode === 'free' || bodyEl.value.trim());
     label.textContent = mode === 'free' ? '保護者に送る文（自由に書けます）' : '保護者に送る文（AI が作った文。送る前に直せます）';
@@ -209,10 +228,29 @@
       .catch(function () { msg(kind, 'つながりませんでした。もう一度お試しください。'); })
       .finally(function () { btn.disabled = false; btn.innerHTML = keep; });
   }
+  // AI が作った文は、いまの文を消さずに足す（2026-12-24 成の要望：自由時間と活動時間を別々に作って両方使う）
   function putResult(text) {
-    var bodyEl = document.getElementById('bk-body');
-    if (bodyEl.value.trim() && bodyEl.value.trim() !== text && !confirm('いま書いてある文を、AI が作った文に置きかえますか？')) return;
-    bodyEl.value = text; wrap.hidden = false; bodyEl.dispatchEvent(new Event('input'));
+    var bodyEl = document.getElementById('bk-body'), now = bodyEl.value.replace(/\s+$/, '');
+    var picked = form.querySelector('input[name=bk_sec]:checked'), sec = picked ? picked.value : '';
+    var next;
+    if (sec) {
+      var head = '【' + sec + '】', at = now.indexOf(head);
+      if (at >= 0) {
+        if (!confirm(head + ' の文が、もうあります。新しい文に置きかえますか？\n（ほかの文はそのまま残ります）')) return;
+        var rest = now.slice(at + head.length), end = rest.search(/\n\s*【[^】\n]+】/);
+        next = now.slice(0, at) + head + '\n' + text + (end >= 0 ? '\n' + rest.slice(end).replace(/^\n+/, '\n') : '');
+      } else {
+        next = (now ? now + '\n\n' : '') + head + '\n' + text;
+      }
+    } else if (now && now !== text) {
+      if (!confirm('いま書いてある文のあとに、AI が作った文を追加しますか？')) return;
+      next = now + '\n\n' + text;
+    } else {
+      next = text;
+    }
+    var max = parseInt(bodyEl.getAttribute('maxlength'), 10) || 0;
+    if (max && next.length > max) { alert('文が長くなりすぎます（' + max + ' 字まで）。いまの文を短くしてから、もう一度押してください。'); return; }
+    bodyEl.value = next; wrap.hidden = false; bodyEl.dispatchEvent(new Event('input'));
     bodyEl.scrollIntoView({behavior: 'smooth', block: 'center'});
   }
   function drawPoints() {
@@ -226,9 +264,29 @@
         b.addEventListener('click', function () { p.answer = p.answer === a[0] ? null : a[0]; drawPoints(); });
         row.appendChild(b);
       });
+      if (p.own) {
+        var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'rm'; rm.setAttribute('aria-label', 'この観点を消す');
+        rm.innerHTML = '<i class="bi bi-x-lg"></i>';
+        rm.addEventListener('click', function () { points.splice(i, 1); drawPoints(); });
+        row.appendChild(rm);
+      }
       box.appendChild(row);
     });
     document.getElementById('bk-eval-more').hidden = !points.length;
+    document.getElementById('bk-point-add').hidden = !points.length || points.length >= POINT_MAX;
+  }
+  // 観点を自分で足す（AI が出した観点に無いことを確かめたいとき）
+  var POINT_MAX = {{ point_max|default:10 }};
+  function addPoint() {
+    var input = document.getElementById('bk-point-new'), text = input.value.trim();
+    if (!text) { msg('eval', '足す観点を書いてから押してください。'); return; }
+    if (points.length >= POINT_MAX) return;
+    msg('eval', ''); points.push({text: text, answer: null, own: true}); input.value = ''; drawPoints();
+  }
+  var addBtn = document.getElementById('bk-point-add-btn');
+  if (addBtn) {
+    addBtn.addEventListener('click', addPoint);
+    document.getElementById('bk-point-new').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addPoint(); } });
   }
   form.querySelectorAll('[data-go]').forEach(function (btn) {
     btn.addEventListener('click', function () {
