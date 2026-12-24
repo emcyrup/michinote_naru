@@ -48,15 +48,23 @@ def child_setting(child):
 
 
 # ---------------------------------------------------------------- 提供形態・終わりの時間
-def holidays_between(facility, first, last):
-    """学校の長期休みの日の集まり"""
+def holidays_between(facility, first, last, child=None):
+    """学校の長期休みの日の集まり。全員の休みと、child を渡せばその子だけの休み（子どもごとの「休業日の設定」）"""
+    from django.db.models import Q
+    who = Q(beneficiary__isnull=True) | Q(beneficiary=child) if child is not None else Q(beneficiary__isnull=True)
     days = set()
-    for h in SchoolHoliday.objects.filter(facility=facility, start__lte=last, end__gte=first):
+    for h in SchoolHoliday.objects.filter(who, facility=facility, start__lte=last, end__gte=first):
         d = max(h.start, first)
         while d <= min(h.end, last):
             days.add(d)
             d += datetime.timedelta(days=1)
     return days
+
+
+def holiday_kids(facility, day):
+    """その日が長期休みの子：(全員が休みか, その日が休みの子の番号の集まり)"""
+    rows = list(SchoolHoliday.objects.filter(facility=facility, start__lte=day, end__gte=day).values_list('beneficiary_id', flat=True))
+    return (None in rows), {pk for pk in rows if pk is not None}
 
 
 def auto_form(day, school_holidays):
@@ -194,7 +202,7 @@ def extend_of_visit(facility, visit):
     from . import jisseki
     journal = jisseki._records(facility, [visit.beneficiary_id], [visit.date]).get((visit.beneficiary_id, visit.date))
     base = jisseki._row(visit, journal)
-    holidays = holidays_between(facility, visit.date, visit.date)
+    holidays = holidays_between(facility, visit.date, visit.date, visit.beneficiary)
     return extend(visit, base['minutes'], provide_form(visit, holidays), is_preschool(visit.beneficiary, visit.date))
 
 
@@ -275,7 +283,7 @@ def month_rows(facility, child, first, last, today=None):
                   .select_related('beneficiary').order_by('date'))
     records = {r.date: r for r in AbsenceRecord.objects.filter(facility=facility, beneficiary=child, date__range=(first, last))}
     off = personal_off_days(facility, child, first, last)
-    holidays = holidays_between(facility, first, last)
+    holidays = holidays_between(facility, first, last, child)
     table = hours_table(child, last)
     plans = plan_tables(child)
     preschool = is_preschool(child, first)
@@ -410,11 +418,12 @@ def day_details(facility, day, visits, minutes=None):
     {来所予定の番号: {form, auto_form, form_changed, preschool, pickup, dropoff, ride_changed, hours, own_remark, fee,
     extend, auto_extend, extend_manual}}。minutes＝{来所予定の番号: 入れた時間の分}（延長支援加算に使う）
     """
-    holidays = holidays_between(facility, day, day)
+    everyone_off, kids_off = holiday_kids(facility, day)
     minutes = minutes or {}
     out = {}
     for v in visits:
         child = v.beneficiary
+        holidays = {day} if everyone_off or child.pk in kids_off else set()
         setting = child_setting(child)
         pickup, dropoff = ride(v, setting)
         fee = fees_between(facility, child, day, day).get(day)
@@ -435,7 +444,7 @@ def save_details(facility, visit, data):
     記録変更の欄（提供形態・送迎・備考）を保存する。自動の値と同じなら「変えていない」にもどす。変わったら True。
     data：request.POST（form＝''／'1'／'2'・pickup・dropoff＝'1' か無し・remark・extend＝''（自動）／'0'（なし）／'1'〜'3'）
     """
-    holidays = holidays_between(facility, visit.date, visit.date)
+    holidays = holidays_between(facility, visit.date, visit.date, visit.beneficiary)
     form = data.get('form', '')
     form = form if form in ('1', '2') else ''
     if form == auto_form(visit.date, holidays):

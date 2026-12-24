@@ -13,9 +13,10 @@
   .cd-aud.is-all { background: #f1eee8; color: #6b655b; }
   .cd-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; line-height: 1.7; }
   .cd-kids { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cd-kids span { background: #f3f0ea; border-radius: 999px; padding: 3px 10px; font-size: .9rem; }
-  .cd-kids span.is-req { background: #e8f0fb; color: #23508f; }
-  .cd-kids span.is-absent { background: #ececec; color: #888; text-decoration: line-through; }
+  .cd-kids span, .cd-kids a { background: #f3f0ea; border-radius: 999px; padding: 3px 10px; font-size: .9rem; color: inherit; text-decoration: none; }
+  .cd-kids a { padding: 7px 14px; border: 1px solid #ddd6c9; }
+  .cd-kids .is-req { background: #e8f0fb; color: #23508f; }
+  .cd-kids .is-absent { background: #ececec; color: #888; text-decoration: line-through; }
 </style>
 {% endblock %}
 {% block content %}
@@ -40,11 +41,11 @@
     <div class="fw-bold mb-2">この日に来る予定の子（{{ coming|length }} 人）</div>
     {% if coming or absent %}
     <div class="cd-kids">
-      {% for v in coming %}<span class="{% if v.requested %}is-req{% endif %}">{{ v.beneficiary.full_name }}{% if v.requested %} <small>申請</small>{% endif %}</span>{% endfor %}
-      {% for v in absent %}<span class="is-absent">{{ v.beneficiary.full_name }}</span>{% endfor %}
+      {% for v in coming %}{% if features.schedule %}<a href="{% url 'schedules:daily' day.year day.month day.day %}#b-{{ v.beneficiary.pk }}" class="{% if v.requested %}is-req{% endif %}">{{ v.beneficiary.full_name }}{% if v.requested %} <small>申請</small>{% endif %}</a>{% else %}<span class="{% if v.requested %}is-req{% endif %}">{{ v.beneficiary.full_name }}{% if v.requested %} <small>申請</small>{% endif %}</span>{% endif %}{% endfor %}
+      {% for v in absent %}{% if features.schedule %}<a href="{% url 'schedules:daily' day.year day.month day.day %}#b-{{ v.beneficiary.pk }}" class="is-absent">{{ v.beneficiary.full_name }}</a>{% else %}<span class="is-absent">{{ v.beneficiary.full_name }}</span>{% endif %}{% endfor %}
     </div>
-    {% else %}<div class="text-muted small">まだ、来所予定はありません。</div>{% endif %}
-    {% if features.schedule %}<div class="mt-2 small"><a href="{% url 'schedules:daily' day.year day.month day.day %}">この日の出欠・来所予定を直す</a></div>{% endif %}
+    {% if features.schedule %}<div class="small text-muted mt-2">名前を押すと、その子の来所予定・欠席を直せます。</div>{% endif %}
+    {% else %}<div class="text-muted small">まだ、来所予定はありません。{% if features.schedule %} <a href="{% url 'schedules:daily' day.year day.month day.day %}">来所予定を入れる</a>{% endif %}</div>{% endif %}
   </div>
 </div>
 {% endblock %}
