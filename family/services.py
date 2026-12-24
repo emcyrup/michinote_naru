@@ -251,7 +251,8 @@ def book_photos(book):
 
 def save_book(facility, child, day, body, staff, send=False, new_photos=(), delete_photos=()):
     """
-    連絡帳（事業所より）を保存する。send=True で保護者に見えるようにする（送り直すと、保護者の確認は付け直しになる）。
+    連絡帳（事業所より）を保存する。send=True で保護者に見えるようにする。
+    送信済みのものを書き直したときは、文と写真だけ差し替える（送信した日時・保護者の確認はそのまま。知らせも出さない）。
     new_photos は足す写真（アップロードされたファイル）、delete_photos は消す写真の番号。合わせて BOOK_PHOTO_MAX 枚まで。
     返り値：(連絡帳, 今回の操作で新しく保護者に届いたか)。写真を受け取れないときは PhotoError（何も保存しない）
     """
@@ -275,8 +276,11 @@ def save_book(facility, child, day, body, staff, send=False, new_photos=(), dele
         book.body = body
         book.updated_by = staff
         delivered = False
+        book.was_changed = changed            # 画面の知らせ用（送信済みを書き直した＝更新した）
         if send:
-            if not book.is_sent or changed:
+            # 送信済みを書き直したときは、文と写真だけ差し替える。送信した日時・保護者の確認はそのまま、知らせも出さない
+            # （2026-12-24 成の要望。以前は送り直し＝確認の付け直しだった）
+            if not book.is_sent:
                 book.status = ContactBook.STATUS_SENT
                 book.sent_at = timezone.now()
                 book.sent_by = staff

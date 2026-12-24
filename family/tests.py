@@ -625,26 +625,33 @@ class BookTests(Base):
         self.assertContains(self.sc.get(reverse('family:staff_book')), '保護者確認済み')
         self.assertContains(self.sc.get(self.edit_url(self.taro)), '保護者確認済み')
 
-    def test_resend_replaces_text_and_resets_read(self):
+    def test_update_after_send_keeps_sent_time_and_read(self):
+        """送信済みを書き直す：文だけ差し替える。送信した日時・保護者の確認はそのまま、知らせも出さない（2026-12-24 成の要望）"""
         self.send(self.taro, '最初の文')
         book = ContactBook.objects.get()
         self.client.post(reverse('family:book_from'), {'book': book.pk})
+        book.refresh_from_db()
+        sent_at, read_at = book.sent_at, book.read_at
+        self.assertIsNotNone(read_at)
         # 送信済みは「下書き保存」では書き換わらない
         res, _ = self.send(self.taro, 'こっそり書き換え', action='draft')
-        self.assertContains(res, '送り直す')
+        self.assertContains(res, '更新する')
         book.refresh_from_db()
         self.assertEqual(book.body, '最初の文')
-        # 同じ文で送り直しても何もしない
+        # 同じ文なら何もしない
         res, push = self.send(self.taro, '最初の文')
         self.assertFalse(push.called)
-        book.refresh_from_db()
-        self.assertTrue(book.is_read)
+        self.assertContains(res, '内容は変わっていません')
         res, push = self.send(self.taro, '直した文')
-        self.assertTrue(push.called)
+        self.assertFalse(push.called)                                       # 保護者への知らせは出さない
+        self.assertContains(res, '連絡帳を更新しました')
         book.refresh_from_db()
         self.assertEqual(book.body, '直した文')
-        self.assertFalse(book.is_read)
+        self.assertEqual((book.sent_at, book.read_at, book.status), (sent_at, read_at, ContactBook.STATUS_SENT))
         self.assertEqual(ContactBook.objects.count(), 1)
+        html = self.sc.get(self.edit_url(self.taro)).content.decode()
+        self.assertIn('送信した日時と保護者の確認はそのまま', html)
+        self.assertIn('保護者確認済み', html)
 
     def test_parent_note_reaches_staff_edit_page(self):
         html = self.client.get(reverse('family:book_to')).content.decode()
