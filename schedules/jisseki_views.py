@@ -45,7 +45,8 @@ class JissekiSettingsView(JissekiMixin, View):
             c.has_hours = any(v for _, v in c.hours)
             c.from_plan = bool(rules.plan_for_day(plans, today))
         return render(request, 'schedules/jisseki_settings.html', {
-            'holidays': SchoolHoliday.objects.filter(facility=facility, end__gte=today - datetime.timedelta(days=365)),
+            'holidays': SchoolHoliday.objects.filter(facility=facility, beneficiary__isnull=True,
+                                                     end__gte=today - datetime.timedelta(days=365)),
             'remark_text': facility.jisseki_remark_options, 'remark_default': '\n'.join(rules.DEFAULT_REMARKS),
             'children': children, 'back': _back(request),
         })
@@ -64,7 +65,7 @@ class JissekiSettingsView(JissekiMixin, View):
             messages.success(request, f'学校の長期休み（{start:%-m/%-d}〜{end:%-m/%-d}）を足しました。')
         elif action == 'del_holiday':
             pk = request.POST.get('pk', '')
-            n = SchoolHoliday.objects.filter(facility=facility, pk=int(pk) if pk.isdigit() else 0).delete()[0]
+            n = SchoolHoliday.objects.filter(facility=facility, beneficiary__isnull=True, pk=int(pk) if pk.isdigit() else 0).delete()[0]
             if n:
                 messages.success(request, '学校の長期休みを消しました。')
         elif action == 'remarks':
@@ -121,6 +122,11 @@ class JissekiChildSettingsView(JissekiMixin, View):
             'new_cells': [(k, label, rules.fmt_hours(getattr(base, k)) if base else '') for k, label in CalcHours.WEEKDAYS],
             'new_from': today.replace(day=1).isoformat() if not rows else '', 'preschool': rules.is_preschool(child, today),
             'back': _back(request),
+            # 休業日の設定（この子の長期休み。期間中の提供形態が 2 になる）と、全員に効いている休み
+            'holiday_kinds': SchoolHoliday.KINDS,
+            'holidays': SchoolHoliday.objects.filter(facility=child.facility, beneficiary=child,
+                                                     end__gte=today - datetime.timedelta(days=365)),
+            'common_holidays': SchoolHoliday.objects.filter(facility=child.facility, beneficiary__isnull=True, end__gte=today),
         })
 
     def post(self, request, beneficiary_pk):
@@ -148,6 +154,20 @@ class JissekiChildSettingsView(JissekiMixin, View):
                     return redirect(url)
             CalcHours.objects.update_or_create(beneficiary=child, valid_from=start, defaults=values)
             messages.success(request, f'{start:%Y年%-m月%-d日}からの算定時間数を保存しました。')
+        elif action == 'add_holiday':
+            kind = request.POST.get('kind') or ''
+            start, end = _date(request.POST.get('start')), _date(request.POST.get('end'))
+            if kind not in SchoolHoliday.KINDS:
+                messages.error(request, '長期休暇の種別（春休み・夏休み・冬休み）を選んでください。')
+            elif not start or not end or end < start:
+                messages.error(request, '開始日と終了日を入れてください（終了日は、開始日と同じ日か後）。')
+            else:
+                SchoolHoliday.objects.create(facility=child.facility, beneficiary=child, name=kind, start=start, end=end)
+                messages.success(request, f'{kind}（{start:%-m/%-d}〜{end:%-m/%-d}）を足しました。この期間の提供形態は 2 になります。')
+        elif action == 'del_holiday':
+            pk = request.POST.get('pk', '')
+            if SchoolHoliday.objects.filter(beneficiary=child, pk=int(pk) if pk.isdigit() else 0).delete()[0]:
+                messages.success(request, '休業日の設定を消しました。')
         elif action == 'del_hours':
             pk = request.POST.get('pk', '')
             if CalcHours.objects.filter(beneficiary=child, pk=int(pk) if pk.isdigit() else 0).delete()[0]:

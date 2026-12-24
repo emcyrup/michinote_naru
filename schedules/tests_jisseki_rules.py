@@ -347,3 +347,88 @@ class PlanHoursAndExtendTests(TestCase):
         v.save()
         self.assertEqual(rules.month_rows(self.f, self.b, day, day)[0]['extend'], '')
         self.assertIn('延長 なし', self.client.get(reverse('schedules:jisseki') + '?date=2026-08-03').content.decode())
+
+
+class ChildHolidayAndDailyTests(TestCase):
+    """子どもごとの休業日の設定（期間中の提供形態が 2）と、成の出欠の画面（来所予定・欠席・提供形態を②にする）。データは架空"""
+
+    def setUp(self):
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, use_family_page=True)
+        self.staff = StaffAccount.objects.create_user('ch_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        kw = dict(facility=self.f, date_of_birth=D(2016, 4, 1))
+        self.a = Beneficiary.objects.create(last_name='架空', first_name='一郎', last_name_kana='かくう', first_name_kana='いちろう', **kw)
+        self.b = Beneficiary.objects.create(last_name='見本', first_name='花', last_name_kana='みほん', first_name_kana='はな', **kw)
+        self.url = reverse('schedules:jisseki_child_settings', args=[self.a.pk])
+        self.day = D(2027, 1, 6)                       # 水曜（祝日でない）
+
+    def test_child_holiday_makes_form_2_only_for_that_child(self):
+        html = self.client.get(self.url).content.decode()
+        for part in ('休業日の設定', '長期休暇種別', '春休み', '夏休み', '冬休み', 'name="start"', 'name="end"'):
+            self.assertIn(part, html)
+        self.assertLess(html.index('送迎・手帳'), html.index('休業日の設定'))
+        self.assertLess(html.index('休業日の設定'), html.index('算定時間数：個別支援計画'))
+        self.assertContains(self.client.post(self.url, {'action': 'add_holiday', 'kind': '', 'start': '2026-12-25', 'end': '2027-01-07'}, follow=True), '種別')
+        self.assertContains(self.client.post(self.url, {'action': 'add_holiday', 'kind': '冬休み', 'start': '2027-01-07', 'end': '2026-12-25'}, follow=True), '開始日と終了日')
+        res = self.client.post(self.url, {'action': 'add_holiday', 'kind': '冬休み', 'start': '2026-12-25', 'end': '2027-01-07'}, follow=True)
+        self.assertContains(res, '冬休み（12/25〜1/7）を足しました')
+        h = SchoolHoliday.objects.get()
+        self.assertEqual((h.beneficiary, h.name), (self.a, '冬休み'))
+        # 開始日・終了日を含む。その子だけ
+        for day, a_form, b_form in [(D(2026, 12, 24), '1', '1'), (D(2026, 12, 25), '2', '1'), (D(2027, 1, 7), '2', '1'), (D(2027, 1, 8), '1', '1')]:
+            self.assertEqual(rules.auto_form(day, rules.holidays_between(self.f, day, day, self.a)), a_form, day)
+            self.assertEqual(rules.auto_form(day, rules.holidays_between(self.f, day, day, self.b)), b_form, day)
+        va = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.a, date=self.day)
+        vb = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.b, date=self.day)
+        details = rules.day_details(self.f, self.day, [va, vb])
+        self.assertEqual((details[va.pk]['form'], details[vb.pk]['form']), ('2', '1'))
+        self.assertEqual(rules.month_rows(self.f, self.a, D(2027, 1, 1), D(2027, 1, 31))[0]['form'], '2')
+        # 全体の設定（事業所の全員）には出ない・消せない
+        self.assertNotContains(self.client.get(reverse('schedules:jisseki_settings')), '冬休み（')
+        self.client.post(reverse('schedules:jisseki_settings'), {'action': 'del_holiday', 'pk': h.pk})
+        self.assertTrue(SchoolHoliday.objects.filter(pk=h.pk).exists())
+        # よその子の画面からは消せない。本人の画面から消す
+        self.client.post(reverse('schedules:jisseki_child_settings', args=[self.b.pk]), {'action': 'del_holiday', 'pk': h.pk})
+        self.assertTrue(SchoolHoliday.objects.filter(pk=h.pk).exists())
+        self.client.post(self.url, {'action': 'del_holiday', 'pk': h.pk})
+        self.assertFalse(SchoolHoliday.objects.exists())
+
+    def test_daily_page_is_simple(self):
+        v = ScheduledVisit.objects.create(facility=self.f, beneficiary=self.a, date=self.day, status='attended',
+                                          has_pickup=True, has_dropoff=True)
+        url = reverse('schedules:daily', args=[self.day.year, self.day.month, self.day.day])
+        html = self.client.get(url).content.decode()
+        self.assertIn('来所予定</label>', html)
+        self.assertIn('欠席</label>', html)
+        for gone in ('>振替</label>', '>来所</label>', '_has_pickup', '_has_dropoff'):
+            self.assertNotIn(gone, html)
+        self.assertIn(f'name="b_{self.a.pk}_form2"', html)
+        self.assertIn('提供形態を②にする', html)
+        self.assertIn('備考', html)
+        self.assertIn(reverse('family:staff_calendar') + '?ym=2027-01', html)          # 戻る先は、ホームの「予定」
+        self.assertNotIn('href="' + reverse('schedules:calendar_month', args=[2027, 1]) + '"', html)
+        self.assertIn(f'value="attended"\n                 checked', html.replace('\r', ''))       # 来所ずみは、そのまま
+        save = reverse('schedules:daily_save', args=[self.day.year, self.day.month, self.day.day])
+        # 提供形態を②に・備考。送迎は変えない。来所ずみの状態も残る
+        self.client.post(save, {f'b_{self.a.pk}_status': 'attended', f'b_{self.a.pk}_form2': 'on', f'b_{self.a.pk}_notes': '短縮授業',
+                                f'b_{self.b.pk}_status': 'scheduled'})
+        v.refresh_from_db()
+        self.assertEqual((v.status, v.provide_form, v.notes, v.has_pickup, v.has_dropoff), ('attended', '2', '短縮授業', True, True))
+        self.assertEqual(ScheduledVisit.objects.get(beneficiary=self.b, date=self.day).provide_form, '')
+        # 印を外すと自動（平日は 1）にもどる。欠席にする・予定を消す
+        self.client.post(save, {f'b_{self.a.pk}_status': 'absent', f'b_{self.b.pk}_status': ''})
+        v.refresh_from_db()
+        self.assertEqual((v.status, v.provide_form), ('absent', ''))
+        self.assertFalse(ScheduledVisit.objects.filter(beneficiary=self.b).exists())
+        # 長期休みの日は、はじめから②。印を外したら 1 と決める
+        SchoolHoliday.objects.create(facility=self.f, beneficiary=self.a, name='冬休み', start=self.day, end=self.day)
+        self.assertIn(f'name="b_{self.a.pk}_form2" checked', self.client.get(url).content.decode())
+        self.client.post(save, {f'b_{self.a.pk}_status': 'scheduled'})
+        v.refresh_from_db()
+        self.assertEqual(v.provide_form, '1')
+
+    def test_calendar_day_links_names_to_daily(self):
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.a, date=self.day)
+        html = self.client.get(reverse('family:staff_calendar_day', args=[self.day.isoformat()])).content.decode()
+        self.assertNotIn('この日の出欠・来所予定を直す', html)
+        self.assertIn(reverse('schedules:daily', args=[2027, 1, 6]) + f'#b-{self.a.pk}', html)
