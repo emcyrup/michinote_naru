@@ -289,6 +289,12 @@ class Beneficiary(models.Model):
         return max(self.recipient_certificates.all(), key=lambda c: (c.valid_until, c.pk), default=None)
 
     @property
+    def needs_behavior_sheet(self):
+        """支援計画シートの該当者か（最新の受給者証に、強度行動障害児支援加算（Ⅰ）の印がある）"""
+        cert = self.latest_certificate
+        return bool(cert and cert.addon_behavior1)
+
+    @property
     def manager_office(self):
         """この利用者の上限管理事業所（登録があれば）"""
         return self.offices.filter(is_manager=True).first()
@@ -477,6 +483,12 @@ class RecipientCertificate(models.Model):
     certificate_number = models.CharField(max_length=20, blank=True, verbose_name='受給者証番号')
     # 支給量（放課後等デイサービスの月あたり利用可能日数）
     granted_days = models.PositiveSmallIntegerField(default=0, verbose_name='支給量（日/月）')
+    # 2026-12 成の要望：受給者証の登録に、契約日数と加算の印を足す
+    contract_days = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='契約日数（日/月）',
+                                                     help_text='この事業所と契約している日数（支給量のうち）')
+    addon_behavior1 = models.BooleanField(default=False, verbose_name='強度行動障害児支援加算（Ⅰ）',
+                                          help_text='印を付けた子は、支援計画シートの該当者として出ます')
+    addon_support1 = models.BooleanField(default=False, verbose_name='個別サポート加算（Ⅰ）')
     # 負担上限月額
     monthly_cap = models.PositiveIntegerField(default=0, verbose_name='負担上限月額（円）')
     # 有効期間

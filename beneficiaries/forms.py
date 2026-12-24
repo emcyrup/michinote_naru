@@ -108,7 +108,8 @@ class RecipientCertificateForm(forms.ModelForm):
     class Meta:
         model = RecipientCertificate
         fields = [
-            'certificate_number', 'granted_days', 'monthly_cap',
+            'certificate_number', 'granted_days', 'contract_days', 'monthly_cap',
+            'addon_behavior1', 'addon_support1',
             'valid_from', 'valid_until',
             'municipality', 'municipality_code', 'support_office',
             'scanned_image',

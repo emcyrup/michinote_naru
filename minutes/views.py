@@ -85,15 +85,16 @@ class MinutesView(LoginRequiredMixin, View):
         if request.GET.get('id'):
             current = get_object_or_404(Minutes, pk=to_int(request.GET.get('id'), -1), facility=facility)
         today = datetime.date.today()
-        children = []
-        if getattr(facility, 'use_therapy_record', False):       # 療育記録として保存するときの利用者の選択肢
-            from beneficiaries.models import Beneficiary
-            children = list(Beneficiary.objects.filter(facility=facility, status=Beneficiary.STATUS_ACTIVE))
+        from beneficiaries.models import Beneficiary
+        kids = list(Beneficiary.objects.filter(facility=facility, status=Beneficiary.STATUS_ACTIVE)
+                    .order_by('last_name_kana', 'first_name_kana', 'pk'))      # 保存先（面談・担当者会議）の「だれの」
+        children = kids if getattr(facility, 'use_therapy_record', False) else []   # 療育記録として保存するときの利用者の選択肢
         return render(request, self.template_name, {
             'history': history, 'current': current, 'keep': KEEP, 'today': today, 'consent_notice': CONSENT_NOTICE,
             'unsaved': pop_unsaved(request, 'minutes', current.pk) if current else None,
             'default_title': _default_title(today), 'total': total,
             'text_max': TEXT_MAX, 'summary_max': SUMMARY_MAX, 'children': children,
+            'kids': kids, 'kinds': Minutes.KIND_CHOICES, 'child_kinds': list(Minutes.CHILD_KINDS),
             'therapy_body_max': THERAPY_BODY_MAX,
         })
 
@@ -118,14 +119,39 @@ class MinutesView(LoginRequiredMixin, View):
         if not fields['transcript'] and not fields['summary']:
             messages.error(request, '話した内容か議事録のどちらかを入れてから保存してください。')
             return redirect(request.get_full_path())
+        # 保存先（面談・担当者会議 → だれの／研修 → 何の）。古い画面など、送ってこなければ変えない
+        if 'kind' in p:
+            dest, problem = self._dest(facility, p)
+            if problem:
+                messages.error(request, problem)
+                return redirect(request.get_full_path())
+            fields.update(dest)
         save_as = p.get('save_as') or 'minutes'
         if save_as in ('therapy', 'both'):
             return self._save_as_therapy(request, facility, fields, keep=(save_as == 'both'))
         m, back = self._save_minutes(request, facility, fields)
         if back is not None:
             return back
-        messages.success(request, f'「{m.title}」を保存しました。')
+        messages.success(request, f'「{m.title}」を保存しました。' + (f'（保存先：{m.dest_label}）' if m.dest_label else ''))
         return redirect(f"{reverse('minutes:index')}?id={m.pk}")
+
+    @staticmethod
+    def _dest(facility, p):
+        """保存先の入力 → ({'kind', 'beneficiary', 'topic'}, 直してほしい点)"""
+        from beneficiaries.models import Beneficiary
+        kind = p.get('kind') or ''
+        if kind not in dict(Minutes.KIND_CHOICES):
+            kind = ''
+        child, topic = None, ''
+        if kind in Minutes.CHILD_KINDS:
+            child = Beneficiary.objects.filter(facility=facility, pk=to_int(p.get('dest_child'), -1)).first()
+            if child is None:
+                return None, f'{dict(Minutes.KIND_CHOICES)[kind]}は、だれのものかを選んでください。'
+        elif kind == Minutes.KIND_TRAINING:
+            topic = (p.get('dest_topic') or '').strip()[:100]
+            if not topic:
+                return None, '研修は、何の研修かを書いてください。'
+        return {'kind': kind, 'beneficiary': child, 'topic': topic}, None
 
     @staticmethod
     def _save_minutes(request, facility, fields):
@@ -135,7 +161,7 @@ class MinutesView(LoginRequiredMixin, View):
             m = get_object_or_404(Minutes, pk=to_int(p.get('id'), -1), facility=facility)
             conflict = check_conflict(request, m)
             if conflict:
-                keep_unsaved(request, 'minutes', m.pk, {k: str(v) for k, v in fields.items()})
+                keep_unsaved(request, 'minutes', m.pk, {k: str(v) for k, v in fields.items() if k != 'beneficiary'})
                 messages.error(request, conflict + '（入れた内容は画面の上に残してあります）')
                 return m, redirect(f"{reverse('minutes:index')}?id={m.pk}")
             for k, v in fields.items():
@@ -225,11 +251,21 @@ class ListView(LoginRequiredMixin, View):
         facility = request.user.facility
         q = (request.GET.get('q') or '').strip()[:100]
         qs = Minutes.objects.filter(facility=facility).select_related('created_by')
+        qs = qs.select_related('beneficiary')
         if q:
-            qs = qs.filter(Q(title__icontains=q) | Q(summary__icontains=q) | Q(transcript__icontains=q))
+            qs = qs.filter(Q(title__icontains=q) | Q(summary__icontains=q) | Q(transcript__icontains=q) | Q(topic__icontains=q)
+                           | Q(beneficiary__last_name__icontains=q) | Q(beneficiary__first_name__icontains=q))
+        kind = request.GET.get('kind') or ''
+        if kind in dict(Minutes.KIND_CHOICES) and kind:
+            qs = qs.filter(kind=kind)
+        elif kind == 'none':
+            qs = qs.filter(kind='')
+        else:
+            kind = ''
         page = Paginator(qs, LIST_PER_PAGE).get_page(request.GET.get('page'))
         return render(request, self.template_name, {
-            'page': page, 'q': q, 'total': Minutes.objects.filter(facility=facility).count(),
+            'page': page, 'q': q, 'total': Minutes.objects.filter(facility=facility).count(), 'kind': kind,
+            'kinds': [(k, label) for k, label in Minutes.KIND_CHOICES if k],
         })
 
     def post(self, request):
@@ -247,7 +283,7 @@ class ListView(LoginRequiredMixin, View):
             else:
                 messages.success(request, f'議事録を {len(titles)} 件削除しました。')
         back = reverse('minutes:list')
-        extra = {k: v for k, v in (('q', p.get('q')), ('page', p.get('page'))) if v}
+        extra = {k: v for k, v in (('q', p.get('q')), ('page', p.get('page')), ('kind', p.get('kind'))) if v}
         if extra:
             from urllib.parse import urlencode
             back += '?' + urlencode(extra)
