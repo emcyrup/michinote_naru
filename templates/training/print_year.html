@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>研修の受講一覧 {{ year }}年度</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 9.5pt; color: #222; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 14pt; margin: 0 0 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #555; padding: 3px 4px; text-align: center; font-size: 9pt; }
+  th { background: #eee; }
+  td.t, th.t { text-align: left; }
+  .no { color: #b3261e; }
+  .no-print { margin-bottom: 12px; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style></head><body>
+<div class="no-print"><button onclick="window.print()">印刷する</button></div>
+<h1>研修の受講一覧　{{ year }}年度　<small style="font-size:10pt;font-weight:400;">{{ facility.name }}</small></h1>
+<table>
+  <tr><th style="width:4em;">月</th><th class="t">研修</th>{% for u in staff %}<th>{{ u }}</th>{% endfor %}</tr>
+  {% for t in rows %}
+  <tr><td>{% if t.month %}{{ t.month }}月{% else %}—{% endif %}</td><td class="t">{{ t.title }}</td>
+    {% for a in t.cells %}<td>{% if a %}{{ a.attended_on|date:'n/j' }}{% else %}<span class="no">未</span>{% endif %}</td>{% endfor %}</tr>
+  {% empty %}<tr><td colspan="{{ staff|length|add:2 }}">研修は登録されていません。</td></tr>{% endfor %}
+</table>
+<p style="font-size:8.5pt;color:#555;">日付は受けた日。「未」は、まだ受けていない職員。</p>
+</body></html>

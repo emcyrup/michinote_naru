@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>研修記録 {{ t.title }}</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 10.5pt; line-height: 1.7; color: #222; margin: 0 auto; max-width: 180mm; padding: 12px; }
+  h1 { font-size: 16pt; margin: 0 0 2px; }
+  .meta { color: #555; font-size: 9.5pt; border-bottom: 2px solid #333; padding-bottom: 6px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { border: 1px solid #555; padding: 4px 6px; vertical-align: top; font-size: 10pt; }
+  th { background: #eee; text-align: left; white-space: nowrap; }
+  .text { white-space: pre-wrap; }
+  h2 { font-size: 11.5pt; margin: 14px 0 2px; }
+  .no-print { margin-bottom: 12px; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style></head><body>
+<div class="no-print"><button onclick="window.print()">印刷する</button></div>
+<h1>研修記録</h1>
+<div class="meta">{{ facility.name }}　{{ t.year }}年度</div>
+<table>
+  <tr><th style="width:22%;">研修の名前</th><td>{{ t.title }}</td></tr>
+  <tr><th>実施</th><td>{% if t.held_on %}{{ t.held_on|date:'Y年n月j日' }}{% elif t.month %}{{ t.month }}月{% else %}—{% endif %}　／　{{ t.get_method_display }}</td></tr>
+  {% if t.url %}<tr><th>動画・資料</th><td style="word-break:break-all;">{{ t.url }}</td></tr>{% endif %}
+  <tr><th>内容・ねらい</th><td class="text">{{ t.note|default:'—' }}</td></tr>
+</table>
+<h2>受講した職員（{{ done|length }} 人）</h2>
+<table>
+  <tr><th style="width:26%;">氏名</th><th style="width:18%;">受けた日</th><th>感想・学んだこと</th></tr>
+  {% for p in done %}<tr><td>{{ p.staff }}</td><td>{{ p.att.attended_on|date:'Y/n/j' }}</td><td class="text">{{ p.att.note }}</td></tr>
+  {% empty %}<tr><td colspan="3">まだいません。</td></tr>{% endfor %}
+</table>
+<h2>まだ受けていない職員（{{ todo|length }} 人）</h2>
+<div>{% for p in todo %}{{ p.staff }}{% if not forloop.last %}、{% endif %}{% empty %}いません（全員が受講済み）。{% endfor %}</div>
+</body></html>

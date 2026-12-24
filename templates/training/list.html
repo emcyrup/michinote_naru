@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}研修（{{ year }}年度） — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}研修{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}{% include 'training/_style.html' %}{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="tr-nav" role="group" aria-label="年度の切り替え">
+    <a class="b" href="?year={{ prev_year }}" aria-label="前の年度"><i class="bi bi-chevron-left"></i></a>
+    <div class="y">{{ year }}年度{% if year != this_year %}<a href="?year={{ this_year }}">今年度へ</a>{% endif %}</div>
+    <a class="b" href="?year={{ next_year }}" aria-label="次の年度"><i class="bi bi-chevron-right"></i></a>
+  </div>
+
+  {% if rows and todo %}
+  <div class="tr-todo"><i class="bi bi-exclamation-circle me-1"></i>まだ受けていない研修が <b>{{ todo|length }}</b> 件あります。</div>
+  {% endif %}
+
+  {% if rows %}
+  <ul class="tr-list">
+    {% for t in rows %}
+    <li><a class="tr-item" href="{% url 'training:detail' t.pk %}">
+      <span class="tr-month">{% if t.month %}{{ t.month }}<small>月</small>{% else %}—{% endif %}</span>
+      <span><span class="tr-title">{{ t.title }}</span>
+        <span class="tr-sub d-block">{{ t.get_method_display }}{% if t.url %}・<i class="bi bi-link-45deg"></i>リンクあり{% endif %}　受講 {{ t.done_count }} / {{ t.staff_count }} 人</span></span>
+      <span class="tr-state{% if t.mine %} ok{% endif %}">{% if t.mine %}<i class="bi bi-check-lg"></i> 受講済み{% else %}まだ{% endif %}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="day-empty">{{ year }}年度の研修は、まだ登録されていません。{% if can_manage %}<br>下の「研修を登録する」から、研修の名前と実施する月を入れてください。{% endif %}</div>
+  {% endif %}
+
+  <div class="d-flex gap-2 flex-wrap mt-3">
+    {% if can_manage %}<a href="{% url 'training:new' %}?year={{ year }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>研修を登録する</a>{% endif %}
+    {% if rows %}<a href="{% url 'training:print_year' %}?year={{ year }}" target="_blank" class="btn btn-outline-secondary"><i class="bi bi-printer me-1"></i>受講の一覧表を印刷</a>{% endif %}
+  </div>
+  {% if features.home_icons %}<div class="text-center mt-3"><a href="{% url 'facilities:home_other' %}" class="small"><i class="bi bi-chevron-left"></i> その他へ</a></div>{% endif %}
+</div>
+{% endblock %}

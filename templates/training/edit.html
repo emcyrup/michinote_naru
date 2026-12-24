@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}{% if t %}研修を直す{% else %}研修を登録する{% endif %} — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}研修{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}{% include 'training/_style.html' %}{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="mb-2"><a href="{% if t %}{% url 'training:detail' t.pk %}{% else %}{% url 'training:list' %}?year={{ v.year }}{% endif %}" class="small"><i class="bi bi-chevron-left"></i> もどる</a></div>
+  {% if errors %}<div class="alert alert-danger py-2"><ul class="mb-0 ps-3">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" class="tr-card">{% csrf_token %}
+    <div class="fw-bold mb-3" style="font-size:1.1rem;">{% if t %}研修を直す{% else %}研修を登録する{% endif %}</div>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="te-title">研修の名前 <span class="text-danger">*</span></label>
+        <input type="text" name="title" id="te-title" class="form-control" maxlength="{{ title_max }}" required value="{{ v.title }}" placeholder="例：虐待防止研修">
+      </div>
+      <div class="col-6">
+        <label class="form-label fw-semibold" for="te-year">年度</label>
+        <div class="input-group"><input type="number" name="year" id="te-year" class="form-control" min="2000" max="2100" value="{{ v.year }}"><span class="input-group-text">年度</span></div>
+      </div>
+      <div class="col-6">
+        <label class="form-label fw-semibold" for="te-month">実施する月</label>
+        <select name="month" id="te-month" class="form-select">
+          <option value="">決めていない</option>
+          {% for m in months %}<option value="{{ m }}"{% if v.month == m %} selected{% endif %}>{{ m }}月</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="te-method">やり方</label>
+        <select name="method" id="te-method" class="form-select">
+          {% for value, label in methods %}<option value="{{ value }}"{% if v.method == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="te-url">動画・外部ページのリンク</label>
+        <input type="url" name="url" id="te-url" class="form-control" maxlength="500" value="{{ v.url }}" placeholder="https://…">
+        <div class="form-text">入れると、職員の画面に「動画を見る」のボタンが出ます。無ければ空のままで。</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold" for="te-note">内容・ねらい・メモ</label>
+        <textarea name="note" id="te-note" class="form-control" rows="5" maxlength="{{ note_max }}" placeholder="例：身体拘束の 3 要件と、事業所の指針を確かめる。見たあと、気づいたことを話し合う。">{{ v.note }}</textarea>
+      </div>
+      <div class="col-6">
+        <label class="form-label fw-semibold" for="te-held">実施した日</label>
+        <input type="date" name="held_on" id="te-held" class="form-control" value="{{ v.held_on|date:'Y-m-d' }}">
+        <div class="form-text">みんなで行ったときだけ</div>
+      </div>
+    </div>
+    <div class="d-flex gap-2 justify-content-end mt-3">
+      <a href="{% if t %}{% url 'training:detail' t.pk %}{% else %}{% url 'training:list' %}?year={{ v.year }}{% endif %}" class="btn btn-outline-secondary">やめる</a>
+      <button type="submit" class="btn btn-primary px-4" id="te-save">保存する</button>
+    </div>
+  </form>
+  {% if t %}
+  <form method="post" class="text-end" onsubmit="return confirm('「{{ t.title|escapejs }}」を消します。受講の記録も消えます。よろしいですか？');">{% csrf_token %}<input type="hidden" name="action" value="delete">
+    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>この研修を消す</button></form>
+  {% endif %}
+</div>
+{% endblock %}

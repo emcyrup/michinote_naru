@@ -241,17 +241,18 @@ class StaffTests(Base):
         html = self.client.get(other).content.decode()
         for label in ('送迎記録', '研修', '支援計画シート'):
             self.assertIn(f'<span class="ih-label">{label}</span>', html)
-        self.assertEqual(html.count('class="ih-soon"'), 2)            # 送迎を使わない設定なら、送迎記録も準備中（支援計画シートは開ける）
+        self.assertEqual(html.count('class="ih-soon"'), 1)            # 送迎を使わない設定なら、送迎記録は準備中（研修・支援計画シートは開ける）
         self.assertIn(f'href="{reverse("support_plans:behavior_list")}"', html)
-        page = self.client.get(reverse('facilities:soon', args=['kenshu'])).content.decode()
-        self.assertIn('「研修」の画面は準備中です', page)
+        self.assertIn(f'href="{reverse("training:list")}"', html)
+        page = self.client.get(reverse('facilities:soon', args=['sougei'])).content.decode()
+        self.assertIn('「送迎記録」の画面は準備中です', page)
         self.assertIn(f'href="{other}"', page)                        # 準備中の案内からは「その他」へ戻る
         # 送迎を使う設定にすると、送迎記録はいまある送迎の画面へ
         self.f.use_transport = True
         self.f.save()
         html = self.client.get(other).content.decode()
         self.assertIn(f'href="{reverse("transport:day")}"', html)
-        self.assertEqual(html.count('class="ih-soon"'), 1)
+        self.assertEqual(html.count('class="ih-soon"'), 0)            # 研修もできたので、準備中は無くなる
         # 保護者ページには「その他」を出さない
         self.client.logout()
         self.enter()
