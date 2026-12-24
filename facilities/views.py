@@ -547,7 +547,7 @@ STAFF_HOME_ICONS = [
 ]
 # 「その他」の中（職員だけ。保護者ページには出さない）。中身が決まったものから、準備中を本物の画面へ差し替える
 STAFF_OTHER_ICONS = [
-    {'key': 'sougei', 'label': '送迎記録', 'icon': 'bi-car-front', 'url': 'transport:day', 'needs': 'transport'},
+    {'key': 'sougei', 'label': '送迎記録', 'icon': 'bi-car-front', 'url': 'transport:routes'},
     {'key': 'kenshu', 'label': '研修', 'icon': 'bi-mortarboard', 'url': 'training:list'},
     {'key': 'plan_sheet', 'label': '支援計画シート', 'icon': 'bi-file-earmark-ruled', 'url': 'support_plans:behavior_list'},
 ]

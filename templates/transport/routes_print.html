@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>送迎表 {{ day|date:'Y年n月j日' }}</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 10.5pt; color: #222; margin: 0 auto; max-width: 186mm; padding: 12px; }
+  h1 { font-size: 15pt; margin: 0 0 4px; }
+  h2 { font-size: 13pt; margin: 16px 0 6px; border-bottom: 2px solid #333; padding-bottom: 2px; }
+  .route { margin-bottom: 16px; break-inside: avoid; }
+  .head { font-weight: 700; margin-bottom: 3px; }
+  .head span { font-weight: 400; margin-left: 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #555; padding: 5px 6px; font-size: 10.5pt; }
+  th { background: #eee; font-size: 9pt; }
+  td.c, th.c { text-align: center; }
+  .off { color: #888; text-decoration: line-through; }
+  .note { font-size: 9pt; color: #8a3d00; }
+  .foot { font-size: 9.5pt; margin-top: 3px; }
+  .no-print { margin-bottom: 12px; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style></head><body>
+<div class="no-print"><button onclick="window.print()">印刷する</button></div>
+<h1>送迎表　{{ day|date:'Y年n月j日' }}（{{ weekday }}）　<small style="font-size:10pt;font-weight:400;">{{ facility.name }}</small></h1>
+{% for sec in sections %}
+<h2>{{ sec.label }}</h2>
+{% for r in sec.routes %}
+<div class="route">
+  <div class="head">{{ r.name }}<span>車両：{{ r.vehicle.name|default:'　　　　' }}</span><span>運転：{{ r.driver.name|default:'　　　　' }}</span><span>添乗：{{ r.attendant|default:'　　　　' }}</span><span>出発：{{ r.depart_time|time:'H:i'|default:'　：　' }}</span></div>
+  <table>
+    <tr><th class="c" style="width:6%;">順</th><th style="width:26%;">名前</th><th>学校・場所</th><th class="c" style="width:12%;">予定</th><th class="c" style="width:14%;">実際の時刻</th></tr>
+    {% for s in r.stop_list %}
+    <tr><td class="c">{{ forloop.counter }}</td><td class="{% if s.no_visit or s.absent %}off{% endif %}">{{ s.beneficiary.full_name }}{% if s.absent %}（欠席）{% elif s.no_visit %}（予定なし）{% endif %}</td>
+      <td>{{ s.place }}{% for t in s.parent_notes %}<div class="note">保護者より：{{ t }}</div>{% endfor %}</td>
+      <td class="c">{{ s.time|time:'H:i' }}</td><td class="c">{{ s.actual_time|time:'H:i' }}</td></tr>
+    {% endfor %}
+    {% for _ in blank %}<tr><td class="c">&nbsp;</td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+  </table>
+  <div class="foot">事業所を出た時刻：{{ r.actual_depart|time:'H:i'|default:'　　：　　' }}　　戻った時刻：{{ r.actual_return|time:'H:i'|default:'　　：　　' }}　　車内・忘れ物の確認：{% if r.checked_at %}☑ {{ r.checked_by|default:'' }}{% else %}□　　確認者（　　　　　　）{% endif %}</div>
+</div>
+{% empty %}<p>{{ sec.label }}の便は、ありません。</p>
+{% endfor %}
+{% if sec.unassigned %}<p class="note">どの便にも乗っていない子：{% for b in sec.unassigned %}{{ b.full_name }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>{% endif %}
+{% endfor %}
+</body></html>

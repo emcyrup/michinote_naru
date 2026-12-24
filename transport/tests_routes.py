@@ -177,3 +177,158 @@ class RouteTests(TestCase):
         merge.merge(self.taro, self.jiro)                                # 同じ便に 2 人とも乗っている → 1 人にまとめる
         self.assertEqual(list(p.stops.values_list('beneficiary_id', flat=True)), [self.taro.pk])
         self.assertEqual(DayRouteStop.objects.filter(route__date=self.day).count(), 1)
+
+
+class RouteTrialTests(TestCase):
+    """送迎の試作（2026-12 成）：添乗員・順番・当日の追加と外し・出発の時刻の計算・保護者の連絡・送迎記録・印刷。データは架空"""
+
+    def setUp(self):
+        from beneficiaries.models import School
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, use_family_page=True, address='見本市見本町 1-1')
+        self.staff = StaffAccount.objects.create_user('tt_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        school = School.objects.create(facility=self.f, name='見本小', address='見本市学校町 2-2')
+        kw = dict(facility=self.f, date_of_birth=D(2016, 4, 1))
+        self.a = Beneficiary.objects.create(last_name='架空', first_name='あい', last_name_kana='かくう', first_name_kana='あい',
+                                            school=school, address='見本市自宅町 3-3', **kw)
+        self.b = Beneficiary.objects.create(last_name='見本', first_name='かな', last_name_kana='みほん', first_name_kana='かな',
+                                            address='見本市自宅町 4-4', **kw)
+        self.c = Beneficiary.objects.create(last_name='見本', first_name='さき', last_name_kana='みほん', first_name_kana='さき', **kw)
+        self.car = Vehicle.objects.create(facility=self.f, name='ワゴン', capacity=5)
+        self.day = D(2026, 12, 1)
+        for child in (self.a, self.b, self.c):
+            ScheduledVisit.objects.create(facility=self.f, beneficiary=child, date=self.day, has_pickup=True, has_dropoff=True)
+        self.board = reverse('transport:routes') + f'?date={self.day.isoformat()}'
+
+    def route(self, direction='pickup', riders=(), **kw):
+        r = DayRoute.objects.create(facility=self.f, date=self.day, direction=direction, name='1便', vehicle=self.car, **kw)
+        for i, (child, t) in enumerate(riders):
+            DayRouteStop.objects.create(route=r, beneficiary=child, time=t, order=i)
+        return r
+
+    def test_round_up_15(self):
+        self.assertEqual([routes.round_up(m) for m in (0, 1, 14, 15, 16, 30, 32, 45, 46)], [0, 15, 15, 15, 30, 30, 45, 45, 60])
+
+    def test_opens_without_setting_for_icon_home(self):
+        self.assertFalse(self.f.use_transport)
+        self.assertEqual(self.client.get(self.board).status_code, 200)
+
+    def test_attendant_and_chosen_order(self):
+        url = reverse('transport:route_new')
+        html = self.client.get(f'{url}?date={self.day.isoformat()}&direction=pickup').content.decode()
+        self.assertIn('name="attendant"', html)
+        self.assertIn(f'name="o_{self.a.pk}"', html)
+        # 順番：さき → あい → かな（時刻の順ではなく、入れた数の順）
+        self.client.post(url, {'date': self.day.isoformat(), 'direction': 'pickup', 'name': '1便', 'vehicle': self.car.pk, 'attendant': ' 見本 花子 ',
+                               'riders': [self.a.pk, self.b.pk, self.c.pk], f'o_{self.c.pk}': '1', f'o_{self.a.pk}': '2', f'o_{self.b.pk}': '3',
+                               f't_{self.a.pk}': '14:30', f't_{self.b.pk}': '14:00', f't_{self.c.pk}': '15:00'})
+        r = DayRoute.objects.get()
+        self.assertEqual(r.attendant, '見本 花子')
+        self.assertEqual([s.beneficiary for s in r.stops.all()], [self.c, self.a, self.b])
+        html = self.client.get(self.board).content.decode()
+        self.assertIn('添乗 見本 花子', html)
+        # 曜日のパターンにも添乗員。月へ写すと、その日の便に入る
+        self.client.post(reverse('transport:route_pattern_new'), {'wd': 1, 'direction': 'dropoff', 'name': '送り1便', 'attendant': '見本 次郎',
+                                                                  'riders': [self.a.pk]})
+        p = RoutePattern.objects.get()
+        self.assertEqual(p.attendant, '見本 次郎')
+        routes.apply_month(self.f, 2026, 12)
+        self.assertEqual(DayRoute.objects.filter(pattern=p).first().attendant, '見本 次郎')
+
+    def test_add_at_position_and_drop_absent(self):
+        r = self.route(riders=[(self.a, T(14, 30)), (self.b, T(15, 0))])
+        html = self.client.get(self.board).content.decode()
+        self.assertIn('どの便にも乗っていない子', html)
+        self.assertIn(f'name="child" value="{self.c.pk}"', html)
+        res = self.client.post(reverse('transport:routes'), {'date': self.day.isoformat(), 'action': 'add', 'route': r.pk, 'child': self.c.pk,
+                                                            'position': '2'}, follow=True)
+        self.assertContains(res, '見本 さき さんを「1便」に足しました')
+        self.assertEqual([s.beneficiary for s in r.stops.all()], [self.a, self.c, self.b])
+        self.assertFalse(routes.add_to_route(self.f, r, self.c))                     # 二重には足さない
+        # 欠席になった子を、便から外す
+        ScheduledVisit.objects.filter(beneficiary=self.a, date=self.day).update(status='absent')
+        self.assertContains(self.client.get(self.board), '便から外す')
+        res = self.client.post(reverse('transport:routes'), {'date': self.day.isoformat(), 'action': 'drop_missing'}, follow=True)
+        self.assertContains(res, '便から 1 人外しました')
+        self.assertEqual([s.beneficiary for s in r.stops.all()], [self.c, self.b])
+
+    def test_calc_times(self):
+        from unittest import mock
+
+        from .models import RouteEstimate
+        minutes = {'見本市学校町 2-2': 16, '見本市自宅町 3-3': 32, '見本市自宅町 4-4': 15}
+
+        def fake(origin, destination):
+            m = minutes.get(destination)
+            return RouteEstimate(origin=origin, destination=destination, minutes=m) if m else None
+
+        with mock.patch('transport.routing.estimate', side_effect=fake):
+            # 迎え：最初の子（学校 14:30）に着くように。16 分 → 30 分に切り上げ → 14:00 発
+            r = self.route(riders=[(self.a, T(14, 30)), (self.b, T(15, 0))])
+            res = self.client.post(reverse('transport:routes'), {'date': self.day.isoformat(), 'action': 'calc', 'route': r.pk}, follow=True)
+            self.assertContains(res, '出発の時刻を 14:00 にしました')
+            r.refresh_from_db()
+            self.assertEqual(r.depart_time, T(14, 0))
+            # 送り：17:00 発。自宅まで 32 分 → 45 分、15 分 → 15 分。時刻の入っている子は変えない。住所の無い子は知らせる
+            d = self.route('dropoff', riders=[(self.a, None), (self.b, None), (self.c, None)], depart_time=T(17, 0))
+            changed, problems = routes.calc_times(self.f, d)
+            self.assertEqual(changed, 2)
+            self.assertEqual([s.time for s in d.stops.all()], [T(17, 45), T(17, 15), None])
+            self.assertIn('見本 さき さんの自宅の住所から、所要時間を出せませんでした。', problems)
+            self.assertEqual(routes.calc_times(self.f, d)[0], 0)
+        self.f.address = ''
+        self.f.save()
+        self.assertEqual(routes.calc_times(self.f, r), (0, ['事業所の住所が入っていません（施設設定）。']))
+
+    def test_parent_time_change_shows_on_board(self):
+        from family.models import FamilyMessage
+        r = self.route(riders=[(self.a, T(14, 30))])
+        for child in (self.a, self.b):
+            FamilyMessage.objects.create(facility=self.f, beneficiary=child, kind=FamilyMessage.KIND_OTHER, target_date=self.day,
+                                         sent_on=self.day, body=f'{routes.PICKUP_HEAD}\n13:30下校')
+        FamilyMessage.objects.create(facility=self.f, beneficiary=self.c, kind=FamilyMessage.KIND_OTHER, target_date=self.day,
+                                     sent_on=self.day, body='ふつうの連絡')
+        self.assertEqual(routes.parent_notes(self.f, self.day), {self.a.pk: ['13:30下校'], self.b.pk: ['13:30下校']})
+        html = self.client.get(self.board).content.decode()
+        self.assertIn('お迎え時間・授業終了時間の変更の連絡があります', html)
+        self.assertEqual(html.count('保護者より：13:30下校'), 2)              # 便に乗っている子の行と、乗っていない子の行
+        self.assertNotIn('ふつうの連絡', html)
+        self.assertContains(self.client.get(reverse('transport:route_record', args=[r.pk])), '保護者より：13:30下校')
+        self.assertContains(self.client.get(reverse('transport:routes_print') + f'?date={self.day.isoformat()}'), '保護者より：13:30下校')
+
+    def test_record_and_print(self):
+        r = self.route(riders=[(self.a, T(14, 30)), (self.b, T(15, 0))], depart_time=T(14, 0), attendant='見本 花子')
+        s1, s2 = r.stops.all()
+        url = reverse('transport:route_record', args=[r.pk])
+        html = self.client.get(url).content.decode()
+        for part in ('事業所を出た時刻', '乗った時刻', '事業所に戻った時刻', '車内と忘れ物を確認しました', f'name="a_{s1.pk}"'):
+            self.assertIn(part, html)
+        res = self.client.post(url, {'actual_depart': '14:05', 'actual_return': '15:40', f'a_{s1.pk}': '14:32', f'a_{s2.pk}': '', 'checked': '1'},
+                               follow=True)
+        self.assertContains(res, '送迎記録を保存しました')
+        r.refresh_from_db()
+        self.assertEqual((r.actual_depart, r.actual_return, r.checked_by), (T(14, 5), T(15, 40), self.staff))
+        self.assertIsNotNone(r.checked_at)
+        self.assertEqual([s.actual_time for s in r.stops.all()], [T(14, 32), None])
+        html = self.client.get(self.board).content.decode()
+        self.assertIn('14:05 発', html)
+        self.assertIn('車内・忘れ物の確認ずみ', html)
+        # 便を直しても、実際の時刻は残る
+        self.client.post(reverse('transport:route_edit', args=[r.pk]), {'name': '1便', 'attendant': '見本 花子', 'riders': [self.a.pk, self.b.pk],
+                                                                         f't_{self.a.pk}': '14:30', f't_{self.b.pk}': '15:00'})
+        self.assertEqual(r.stops.get(beneficiary=self.a).actual_time, T(14, 32))
+        # 確認の印を外す
+        s1 = r.stops.get(beneficiary=self.a)                # 便を直すと、乗る子の行は作り直される
+        self.client.post(url, {'actual_depart': '14:05', f'a_{s1.pk}': '14:32'})
+        r.refresh_from_db()
+        self.assertIsNone(r.checked_at)
+        # 印刷：迎えと送りを分ける
+        html = self.client.get(reverse('transport:routes_print') + f'?date={self.day.isoformat()}').content.decode()
+        for part in ('送迎表', '<h2>迎え</h2>', '<h2>送り</h2>', '架空 あい', '添乗：見本 花子', '14:32', '事業所を出た時刻：14:05'):
+            self.assertIn(part, html)
+        # よその事業所の便は開けない
+        other = Facility.objects.create(name='よそ', home_icons=True)
+        yoso = StaffAccount.objects.create_user('tt_yoso', password='pw12345678', facility=other, role=StaffAccount.ROLE_ADMIN)
+        c = self.client_class()
+        c.force_login(yoso)
+        self.assertEqual(c.get(url).status_code, 404)

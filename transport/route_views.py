@@ -48,12 +48,33 @@ class RouteBoardView(TransportEnabledMixin, View):
             for p in RoutePattern.objects.filter(facility=facility, weekday=day.weekday()).prefetch_related('stops'):
                 from .models import DayRouteStop
                 r = DayRoute.objects.create(facility=facility, date=day, direction=p.direction, name=p.name, vehicle=p.vehicle,
-                                            driver=p.driver, depart_time=p.depart_time, order=p.order, pattern=p)
+                                            driver=p.driver, depart_time=p.depart_time, attendant=p.attendant, order=p.order, pattern=p)
                 DayRouteStop.objects.bulk_create([DayRouteStop(route=r, beneficiary_id=s.beneficiary_id, time=s.time, place=s.place,
                                                                usual_time=s.time, order=s.order) for s in p.stops.all()])
                 made += 1
             messages.success(request, f'{routes.WEEK_JP[day.weekday()]}曜のパターンから、便を {made} つ入れ直しました。' if made
                              else f'{routes.WEEK_JP[day.weekday()]}曜のパターンが、まだありません。')
+        elif request.POST.get('action') == 'drop_missing':
+            n = routes.drop_missing(facility, day)
+            messages.success(request, f'欠席・来所予定の無い子を、便から {n} 人外しました。' if n else '外す子はいませんでした。')
+        elif request.POST.get('action') == 'add':
+            from beneficiaries.models import Beneficiary
+            route = get_object_or_404(DayRoute, pk=routes.to_int(request.POST.get('route'), -1), facility=facility, date=day)
+            child = get_object_or_404(Beneficiary, pk=routes.to_int(request.POST.get('child'), -1), facility=facility)
+            if routes.add_to_route(facility, route, child, routes.to_int(request.POST.get('position'))):
+                messages.success(request, f'{child.full_name} さんを「{route.name}」に足しました。時刻と場所は「直す」で変えられます。')
+            else:
+                messages.info(request, f'{child.full_name} さんは、もう「{route.name}」に乗っています。')
+        elif request.POST.get('action') == 'calc':
+            route = get_object_or_404(DayRoute, pk=routes.to_int(request.POST.get('route'), -1), facility=facility, date=day)
+            changed, problems = routes.calc_times(facility, route)
+            if changed:
+                messages.success(request, f'「{route.name}」の出発の時刻を {route.depart_time:%H:%M} にしました（所要時間を 15 分単位で切り上げ）。'
+                                 if route.direction == 'pickup' else f'「{route.name}」の到着の予定を {changed} 人ぶん入れました（15 分単位で切り上げ）。')
+            for text in problems:
+                messages.error(request, text)
+            if not changed and not problems:
+                messages.info(request, '変えるところはありませんでした。')
         return redirect(f'{reverse("transport:routes")}?date={day.isoformat()}')
 
 
@@ -165,3 +186,36 @@ class PatternEditView(TransportEnabledMixin, View):
             return render(request, 'transport/route_edit.html', self.context(problem), status=400)
         messages.success(request, f'{routes.WEEK_JP[pattern.weekday]}曜・{routes.direction_label(pattern.direction)}「{pattern.name}」を保存しました（{pattern.stops.count()} 人）。')
         return redirect(back)
+
+
+class DayRouteRecordView(TransportEnabledMixin, View):
+    """送迎記録（その便）：実際に出た時刻・戻った時刻・子どもごとの時刻・車内と忘れ物の確認。スマホで入れる"""
+
+    def get_route(self, request, pk):
+        return get_object_or_404(DayRoute.objects.select_related('vehicle', 'driver', 'checked_by'), pk=pk, facility=request.user.facility)
+
+    def get(self, request, pk):
+        route = self.get_route(request, pk)
+        notes = routes.parent_notes(route.facility, route.date) if route.direction == 'pickup' else {}
+        stops = list(route.stops.select_related('beneficiary'))
+        for s in stops:
+            s.parent_notes = notes.get(s.beneficiary_id, [])
+        return render(request, 'transport/route_record.html', {
+            'route': route, 'stops': stops, 'direction_label': routes.direction_label(route.direction),
+            'back': f'{reverse("transport:routes")}?date={route.date.isoformat()}'})
+
+    def post(self, request, pk):
+        route = self.get_route(request, pk)
+        routes.save_record(route, request.POST, request.user)
+        messages.success(request, f'「{route.name}」の送迎記録を保存しました。')
+        return redirect(f'{reverse("transport:routes")}?date={route.date.isoformat()}')
+
+
+class DayRoutePrintView(TransportEnabledMixin, View):
+    """その日の送迎表の印刷（迎え・送りを分け、車両ごとに行を空ける）"""
+
+    def get(self, request):
+        day = parse_day(request.GET.get('date'))
+        board = routes.day_board(request.user.facility, day)
+        return render(request, 'transport/routes_print.html', {**board, 'day': day, 'weekday': routes.WEEK_JP[day.weekday()],
+                                                               'facility': request.user.facility, 'blank': range(2)})
