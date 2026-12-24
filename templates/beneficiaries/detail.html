@@ -753,6 +753,18 @@
                 <span class="detail-label d-block">支給量 / 負担上限</span>
                 <span class="detail-value">{{ current.granted_days }}日/月 ／ {{ current.monthly_cap }}円</span>
               </div>
+              {% if current.contract_days is not None %}
+              <div>
+                <span class="detail-label d-block">契約日数</span>
+                <span class="detail-value">{{ current.contract_days }}日/月</span>
+              </div>
+              {% endif %}
+              {% if current.addon_behavior1 or current.addon_support1 %}
+              <div>
+                <span class="detail-label d-block">加算</span>
+                <span class="detail-value">{% if current.addon_behavior1 %}強度行動障害児支援加算（Ⅰ）{% endif %}{% if current.addon_behavior1 and current.addon_support1 %}・{% endif %}{% if current.addon_support1 %}個別サポート加算（Ⅰ）{% endif %}</span>
+              </div>
+              {% endif %}
               {% if current.municipality %}
               <div>
                 <span class="detail-label d-block">市区町村</span>
@@ -1070,6 +1082,16 @@
               <label class="form-label small fw-semibold">支給量（日/月）</label>
               <input type="number" name="granted_days" class="form-control"
                      value="{{ c.granted_days }}" min="0">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">契約日数（日/月）</label>
+              <input type="number" name="contract_days" class="form-control" value="{{ c.contract_days|default_if_none:'' }}" min="0" max="31">
+            </div>
+            <div class="col-12">
+              <span class="form-label small fw-semibold d-block">加算</span>
+              <label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="addon_behavior1" {% if c.addon_behavior1 %}checked{% endif %}> 強度行動障害児支援加算（Ⅰ）</label>
+              <label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="addon_support1" {% if c.addon_support1 %}checked{% endif %}> 個別サポート加算（Ⅰ）</label>
+              <div class="form-text">強度行動障害児支援加算（Ⅰ）に印を付けた子は、支援計画シートの該当者として出ます。</div>
             </div>
             <div class="col-md-3 cap-field">
               <label class="form-label small fw-semibold">負担上限月額（円）</label>
@@ -1454,6 +1476,16 @@
             <div class="col-sm-3">
               <label class="form-label small fw-semibold">支給量（日/月）<span class="text-danger">*</span></label>
               <input type="number" name="granted_days" id="f_granted_days" class="form-control" min="0" required>
+            </div>
+            <div class="col-sm-3">
+              <label class="form-label small fw-semibold">契約日数（日/月）</label>
+              <input type="number" name="contract_days" id="f_contract_days" class="form-control" min="0" max="31">
+            </div>
+            <div class="col-12">
+              <span class="form-label small fw-semibold d-block">加算</span>
+              <label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="addon_behavior1"> 強度行動障害児支援加算（Ⅰ）</label>
+              <label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="addon_support1"> 個別サポート加算（Ⅰ）</label>
+              <div class="form-text">強度行動障害児支援加算（Ⅰ）に印を付けた子は、支援計画シートの該当者として出ます。</div>
             </div>
             <div class="col-sm-3 cap-field">
               <label class="form-label small fw-semibold">負担上限月額（円）</label>

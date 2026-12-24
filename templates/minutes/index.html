@@ -23,6 +23,12 @@
   .mn-save { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .mn-consent summary { cursor: pointer; color: var(--color-primary); font-weight: 600; }
   @media (max-width: 900px) { .mn-grid { grid-template-columns: 1fr; } }
+  .mn-dest { width: min(92vw, 420px); border: 0; border-radius: 18px; padding: 20px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .mn-dest::backdrop { background: rgba(20,22,26,.5); }
+  .mn-dest-kinds { display: grid; gap: 6px; }
+  .mn-dest-kinds label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #d8d2c6; border-radius: 12px; cursor: pointer; font-weight: 700; margin: 0; }
+  .mn-dest-kinds label:has(input:checked) { background: #eef4fc; border-color: #4d7ba8; }
+  .mn-dest-kinds input { width: 18px; height: 18px; }
 </style>
 {% endblock %}
 
@@ -146,6 +152,31 @@
         </div>
       </div>
       {% endif %}
+      {# 保存先（2026-12 成の要望）：「保存する」を押すと、面談・担当者会議（だれの）／研修（何の）を選ぶ画面が出る #}
+      <dialog id="mn-dest" class="mn-dest" aria-label="保存先を選ぶ">
+        <div class="fw-bold mb-2"><i class="bi bi-folder2-open me-1"></i>保存先を選んでください</div>
+        <div class="mn-dest-kinds" role="radiogroup" aria-label="保存先">
+          {% for value, label in kinds %}
+          <label><input type="radio" name="kind" value="{{ value }}"{% if current and current.kind == value %} checked{% elif not current and not value %} checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </div>
+        <div class="mt-2" id="mn-dest-child-box" hidden>
+          <label class="form-label small fw-semibold mb-1" for="mn-dest-child">だれの？</label>
+          <select name="dest_child" id="mn-dest-child" class="form-select">
+            <option value="">-- 選んでください --</option>
+            {% for b in kids %}<option value="{{ b.pk }}"{% if current and current.beneficiary_id == b.pk %} selected{% endif %}>{{ b.full_name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="mt-2" id="mn-dest-topic-box" hidden>
+          <label class="form-label small fw-semibold mb-1" for="mn-dest-topic">何の研修？</label>
+          <input type="text" name="dest_topic" id="mn-dest-topic" class="form-control" maxlength="100" placeholder="例：虐待防止研修" value="{% if current %}{{ current.topic }}{% endif %}">
+        </div>
+        <div class="small text-danger mt-2" id="mn-dest-msg" role="alert"></div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+          <button type="button" class="btn btn-outline-secondary" id="mn-dest-cancel">やめる</button>
+          <button type="button" class="btn btn-primary" id="mn-dest-ok"><i class="bi bi-check2 me-1"></i>ここに保存する</button>
+        </div>
+      </dialog>
       <div class="mn-save mt-3">
         <div class="form-text mb-0" id="mn-save-note">議事録は件数の上限なく残ります。要らなくなったものは<a href="{% url 'minutes:list' %}">一覧</a>から消せます。</div>
         <div class="d-flex gap-2 align-items-center">
@@ -163,6 +194,7 @@
       {% for m in history %}
       <a href="{% url 'minutes:index' %}?id={{ m.pk }}" class="{% if current and current.pk == m.pk %}on{% endif %}">
         <div class="t">{{ m.title }}</div>
+        {% if m.dest_label %}<div class="d" style="color:#23508f;"><i class="bi bi-folder2"></i> {{ m.dest_label }}</div>{% endif %}
         <div class="d">{{ m.held_on|date:'Y/n/j' }}{% if m.created_by %}　{{ m.created_by }}{% endif %}</div>
       </a>
       {% empty %}
@@ -235,6 +267,38 @@
   if (kidsAll) {
     kidsAll.addEventListener('click', function (e) { e.preventDefault(); document.querySelectorAll('#mn-kids input').forEach(function (c) { c.checked = true; }); });
     kidsNone.addEventListener('click', function (e) { e.preventDefault(); document.querySelectorAll('#mn-kids input').forEach(function (c) { c.checked = false; }); });
+  }
+  // 保存先：「保存する」を押したら、面談・担当者会議（だれの）／研修（何の）を選んでから送る
+  var dest = document.getElementById('mn-dest'), CHILD_KINDS = {{ child_kinds|safe }};
+  function destKind() { var r = form.querySelector('input[name=kind]:checked'); return r ? r.value : ''; }
+  function applyDest() {
+    var k = destKind();
+    document.getElementById('mn-dest-child-box').hidden = CHILD_KINDS.indexOf(k) < 0;
+    document.getElementById('mn-dest-topic-box').hidden = k !== 'training';
+    document.getElementById('mn-dest-msg').textContent = '';
+  }
+  if (dest && dest.showModal) {
+    form.querySelectorAll('input[name=kind]').forEach(function (r) { r.addEventListener('change', applyDest); });
+    applyDest();
+    ['mn-dest-child', 'mn-dest-topic'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', function () { document.getElementById('mn-dest-msg').textContent = ''; });
+    });
+    var destSubmitter = null;
+    form.addEventListener('submit', function (e) {
+      var t = document.getElementById('save-as-therapy');
+      if (form.dataset.destOk || (t && t.checked)) return;          // 療育記録だけに入れるときは聞かない
+      e.preventDefault(); e.stopImmediatePropagation();
+      destSubmitter = e.submitter || null;
+      dest.showModal();
+    });
+    document.getElementById('mn-dest-cancel').addEventListener('click', function () { dest.close(); });
+    document.getElementById('mn-dest-ok').addEventListener('click', function () {
+      var k = destKind(), msg = document.getElementById('mn-dest-msg');
+      if (CHILD_KINDS.indexOf(k) >= 0 && !document.getElementById('mn-dest-child').value) { msg.textContent = 'だれのものかを選んでください。'; return; }
+      if (k === 'training' && !document.getElementById('mn-dest-topic').value.trim()) { msg.textContent = '何の研修かを書いてください。'; return; }
+      form.dataset.destOk = '1'; dest.close();
+      if (form.requestSubmit) form.requestSubmit(destSubmitter || undefined); else form.submit();
+    });
   }
   form.addEventListener('submit', function (e) {
     if (toTherapy() && !document.querySelector('#mn-kids input:checked')) {

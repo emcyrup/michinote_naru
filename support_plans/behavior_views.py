@@ -37,13 +37,16 @@ class SheetListView(SheetMixin, View):
     def get(self, request):
         facility = self.facility()
         children = list(Beneficiary.objects.filter(facility=facility, status=Beneficiary.STATUS_ACTIVE)
-                        .order_by('last_name_kana', 'first_name_kana', 'pk'))
+                        .prefetch_related('recipient_certificates').order_by('last_name_kana', 'first_name_kana', 'pk'))
         by_child = {}
         for s in BehaviorSheet.objects.filter(facility=facility).only('pk', 'beneficiary_id', 'made_on', 'planner', 'updated_at'):
             by_child.setdefault(s.beneficiary_id, []).append(s)
-        rows = [{'child': c, 'sheets': by_child.get(c.pk, [])} for c in children]
-        rows.sort(key=lambda r: (not r['sheets'],))          # シートのある子を上に（名前の順は保つ）
-        return render(request, 'support_plans/behavior_list.html', {'rows': rows})
+        # 該当者＝受給者証に強度行動障害児支援加算（Ⅰ）の印がある子（2026-12 成の要望）。上に名前を出す
+        rows = [{'child': c, 'sheets': by_child.get(c.pk, []), 'target': c.needs_behavior_sheet} for c in children]
+        rows.sort(key=lambda r: (not r['target'], not r['sheets']))     # 該当者 → シートのある子 → ほか（名前の順は保つ）
+        targets = [r for r in rows if r['target']]
+        return render(request, 'support_plans/behavior_list.html', {
+            'rows': rows, 'targets': targets, 'targets_without': [r for r in targets if not r['sheets']]})
 
 
 class SheetCreateView(SheetMixin, View):
