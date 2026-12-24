@@ -56,6 +56,10 @@ class ScheduledVisit(models.Model):
 class SchoolHoliday(models.Model):
     """学校の長期休み（夏休み・冬休み・春休みなど）。この期間の来所は、実績記録票の提供形態が 2（休業日）"""
     facility = models.ForeignKey(Facility, on_delete=models.CASCADE, related_name='school_holidays')
+    # 空＝事業所の全員。子どもを入れると、その子だけの休み（学校ごとに日がちがうので。2026-12 成の要望「休業日の設定」）
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, null=True, blank=True,
+                                    related_name='school_holidays', verbose_name='利用者（空＝全員）')
+    KINDS = ['春休み', '夏休み', '冬休み']          # 子どもごとの設定で選ぶ種別（name に入れる）
     name = models.CharField(max_length=40, blank=True, verbose_name='名前（例：夏休み）')
     start = models.DateField(verbose_name='はじめ')
     end = models.DateField(verbose_name='おわり')

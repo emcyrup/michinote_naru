@@ -143,12 +143,21 @@ class DailyView(ScheduleEnabledMixin, View):
         ).select_related('beneficiary')
         visit_map = {v.beneficiary_id: v for v in visits_qs}
 
+        # アイコンのホームの事業所（成）：来所予定・欠席だけを選び、提供形態を 2 にする印を付ける（2026-12 成の要望）
+        simple = bool(facility.home_icons)
+        from . import jisseki_rules as rules
+        everyone_off, kids_off = rules.holiday_kids(facility, target_date) if simple else (False, set())
         rows = []
         for b in beneficiaries:
             visit = visit_map.get(b.pk)
+            auto = rules.auto_form(target_date, {target_date} if everyone_off or b.pk in kids_off else set()) if simple else ''
             rows.append({
                 'beneficiary': b,
                 'visit':       visit,
+                # 来所予定のボタンの値：来所ずみ・振替の予定は、その状態のまま残す
+                'coming_value': visit.status if visit and visit.status not in ('', 'absent') else 'scheduled',
+                'form2':       ((visit.provide_form if visit else '') or auto) == '2',
+                'auto2':       auto == '2',
                 'status':      visit.status      if visit else '',
                 'has_pickup':  visit.has_pickup  if visit else False,
                 'has_dropoff': visit.has_dropoff if visit else False,
@@ -164,6 +173,7 @@ class DailyView(ScheduleEnabledMixin, View):
             'status_choices': ScheduledVisit.STATUS_CHOICES,
             'prev_date':      prev_date,
             'next_date':      next_date,
+            'simple':         simple,
             'year':           year,
             'month':          month,
         })
@@ -206,6 +216,18 @@ class DailySaveView(ScheduleEnabledMixin, View):
             has_pickup  = f'{prefix}has_pickup'  in request.POST
             has_dropoff = f'{prefix}has_dropoff' in request.POST
             notes       = request.POST.get(f'{prefix}notes', '').strip()
+
+            if facility.home_icons:
+                # 成の画面：送り・迎えの欄は無い（実績記録票の側で決める）ので変えない。提供形態は「2 にする」の印から
+                from . import jisseki_rules as rules
+                visit, _ = ScheduledVisit.objects.get_or_create(
+                    facility=facility, beneficiary=b, date=target_date, defaults={'status': status})
+                want = '2' if f'{prefix}form2' in request.POST else '1'
+                auto = rules.auto_form(target_date, rules.holidays_between(facility, target_date, target_date, b))
+                visit.status, visit.notes = status, notes
+                visit.provide_form = '' if want == auto else want
+                visit.save(update_fields=['status', 'notes', 'provide_form', 'updated_at'])
+                continue
 
             ScheduledVisit.objects.update_or_create(
                 facility=facility,
