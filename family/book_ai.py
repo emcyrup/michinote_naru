@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 NAME = '{名前}'
 MEMO_MAX = 1000
 ACTIVITY_MAX = 100
-VIEWPOINT_MAX = 6
+VIEWPOINT_MAX = 10          # 職員が自分で足した観点も含めて
 ANSWERS = {'yes': 'はい（できていた）', 'no': 'いいえ（できていなかった）'}
 
 BOOK_PROMPT = """あなたは放課後等デイサービスの職員を補助するAIです。保護者に送る「連絡帳（事業所より）」の文を書きます。
