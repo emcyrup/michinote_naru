@@ -30,19 +30,25 @@
   <form method="get" class="d-flex gap-2 mb-3" role="search">
     <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" style="max-width:360px;" placeholder="件名・内容で探す">
     <button class="btn btn-sm btn-outline-secondary">探す</button>
-    {% if q %}<a href="{% url 'minutes:list' %}" class="btn btn-sm btn-link">すべて</a>{% endif %}
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+    {% if q %}<a href="{% url 'minutes:list' %}{% if kind %}?kind={{ kind }}{% endif %}" class="btn btn-sm btn-link">すべて</a>{% endif %}
   </form>
+  <div class="d-flex flex-wrap gap-1 mb-3" role="group" aria-label="保存先で絞る">
+    <a href="?{% if q %}q={{ q|urlencode }}{% endif %}" class="btn btn-sm {% if not kind %}btn-primary{% else %}btn-outline-secondary{% endif %}">すべて</a>
+    {% for value, label in kinds %}<a href="?kind={{ value }}{% if q %}&q={{ q|urlencode }}{% endif %}" class="btn btn-sm {% if kind == value %}btn-primary{% else %}btn-outline-secondary{% endif %}">{{ label }}</a>{% endfor %}
+    <a href="?kind=none{% if q %}&q={{ q|urlencode }}{% endif %}" class="btn btn-sm {% if kind == 'none' %}btn-primary{% else %}btn-outline-secondary{% endif %}">分けていないもの</a>
+  </div>
 
   <form method="post" id="ml-form" onsubmit="return mlConfirm();">
     {% csrf_token %}
     <input type="hidden" name="action" value="delete_many">
-    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ page.number }}">
+    <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="kind" value="{{ kind }}">
     <div class="card">
       <table class="table table-sm mb-0 ml-table">
         <thead class="table-light">
           <tr>
             <th style="width:32px;"><input type="checkbox" class="form-check-input" id="ml-all" title="このページの全部を選ぶ"></th>
-            <th class="d">日付</th><th>件名</th><th class="x">内容</th><th>作成者</th><th class="ops"></th>
+            <th class="d">日付</th><th>件名</th><th>保存先</th><th class="x">内容</th><th>作成者</th><th class="ops"></th>
           </tr>
         </thead>
         <tbody>
@@ -51,6 +57,7 @@
             <td><input type="checkbox" class="form-check-input ml-pick" name="ids" value="{{ m.pk }}" form="ml-form"></td>
             <td class="d">{{ m.held_on|date:'Y/n/j' }}</td>
             <td class="t"><a href="{% url 'minutes:index' %}?id={{ m.pk }}">{{ m.title }}</a></td>
+            <td class="small">{{ m.dest_label|default:'—' }}</td>
             <td class="x">{{ m.summary|default:m.transcript|truncatechars:80 }}</td>
             <td class="small">{% if m.created_by %}{{ m.created_by }}{% endif %}</td>
             <td class="ops">
@@ -59,7 +66,7 @@
             </td>
           </tr>
           {% empty %}
-          <tr><td colspan="6" class="text-muted small py-3">{% if q %}見つかりませんでした。{% else %}まだありません。{% endif %}</td></tr>
+          <tr><td colspan="7" class="text-muted small py-3">{% if q %}見つかりませんでした。{% else %}まだありません。{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -68,9 +75,9 @@
       <button class="btn btn-sm btn-outline-danger" id="ml-del-many" disabled><i class="bi bi-trash me-1"></i>選んだ議事録を削除</button>
       {% if page.paginator.num_pages > 1 %}
       <nav class="small">
-        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}">« 前</a>{% endif %}
+        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if kind %}&kind={{ kind }}{% endif %}">« 前</a>{% endif %}
         <span class="mx-2">{{ page.number }} / {{ page.paginator.num_pages }} ページ</span>
-        {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}">次 »</a>{% endif %}
+        {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if kind %}&kind={{ kind }}{% endif %}">次 »</a>{% endif %}
       </nav>
       {% endif %}
     </div>

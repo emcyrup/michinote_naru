@@ -12,17 +12,32 @@
   .bs-sheets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .bs-sheets a { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border: 1px solid #cfdff4; background: #eef4fc; border-radius: 999px; font-size: .88rem; text-decoration: none; }
   .bs-none { font-size: .82rem; color: #8a8378; }
+  .bs-target-box { background: #fff8e6; border: 1px solid #ecd28b; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+  .bs-target-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .bs-target-names a { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid #e0c36a; background: #fff; border-radius: 999px; font-weight: 700; text-decoration: none; color: #4a3b00; }
+  .bs-need { font-size: .72rem; font-weight: 400; color: #b3261e; }
+  .bs-mark { font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #fff1c2; color: #6b4d00; border: 1px solid #e0c36a; vertical-align: middle; }
+  .bs-list > li.is-target { background: #fffdf5; }
 </style>
 {% endblock %}
 {% block content %}
 <div class="daywrap">
   <div class="small text-muted mb-2">2 枚で 1 組（1 枚目：支援計画シート・2 枚目：支援手順書 兼 記録用紙）。欄に単語やメモを書いて「文にする」を押すと、AI が様式に合う文に整えます。見直すときは、前のシートを写して新しく作ります。</div>
+  <div class="bs-target-box">
+    <div class="fw-bold"><i class="bi bi-person-check-fill"></i> 支援計画シートの該当者（強度行動障害児支援加算（Ⅰ））：{{ targets|length }} 人</div>
+    {% if targets %}
+    <div class="bs-target-names">{% for r in targets %}<a href="#bs-c{{ r.child.pk }}">{{ r.child.full_name }} さん{% if not r.sheets %}<span class="bs-need">まだ無い</span>{% endif %}</a>{% endfor %}</div>
+    {% if targets_without %}<div class="small mt-1" style="color:#b3261e;"><i class="bi bi-exclamation-triangle-fill"></i> シートがまだ無い子が {{ targets_without|length }} 人います。</div>{% endif %}
+    {% else %}
+    <div class="small text-muted">まだいません。利用者の画面の受給者証で「強度行動障害児支援加算（Ⅰ）」に印を付けると、ここに名前が出ます。</div>
+    {% endif %}
+  </div>
   {% if rows %}
   <ul class="bs-list">
     {% for r in rows %}
-    <li>
+    <li id="bs-c{{ r.child.pk }}"{% if r.target %} class="is-target"{% endif %}>
       <div class="bs-head">
-        <span class="bs-name">{{ r.child.full_name }} <small class="fw-normal text-muted">さん</small></span>
+        <span class="bs-name">{{ r.child.full_name }} <small class="fw-normal text-muted">さん</small>{% if r.target %} <span class="bs-mark">該当者</span>{% endif %}</span>
         <form method="post" action="{% url 'support_plans:behavior_create' %}">{% csrf_token %}<input type="hidden" name="child" value="{{ r.child.pk }}">
           <button class="btn btn-sm btn-outline-primary"><i class="bi bi-plus-lg"></i> 作る</button></form>
       </div>

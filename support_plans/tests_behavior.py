@@ -129,3 +129,55 @@ class BehaviorSheetTests(TestCase):
             self.assertEqual(res.status_code, 404, name)
         self.assertEqual(c.post(reverse('support_plans:behavior_create'), {'child': self.b.pk}).status_code, 404)
         self.assertEqual(BehaviorSheet.objects.count(), 1)
+
+
+class BehaviorTargetTests(TestCase):
+    """支援計画シートの該当者＝受給者証に強度行動障害児支援加算（Ⅰ）の印がある子（2026-12 成の要望）。データは架空"""
+
+    def setUp(self):
+        import datetime
+
+        from accounts.models import StaffAccount
+        from beneficiaries.models import Beneficiary, RecipientCertificate
+        from facilities.models import Facility
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True)
+        self.staff = StaffAccount.objects.create_user('bt_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        kw = dict(facility=self.f, date_of_birth=datetime.date(2016, 4, 1))
+        self.a = Beneficiary.objects.create(last_name='架空', first_name='あい', last_name_kana='かくう', first_name_kana='あい', **kw)
+        self.b = Beneficiary.objects.create(last_name='見本', first_name='かな', last_name_kana='みほん', first_name_kana='かな', **kw)
+        self.cert = RecipientCertificate.objects.create(beneficiary=self.b, valid_from=datetime.date(2026, 4, 1),
+                                                        valid_until=datetime.date(2027, 3, 31), addon_behavior1=True, contract_days=10)
+
+    def test_list_shows_targets(self):
+        from django.urls import reverse
+        html = self.client.get(reverse('support_plans:behavior_list')).content.decode()
+        self.assertIn('支援計画シートの該当者（強度行動障害児支援加算（Ⅰ））：1 人', html)
+        self.assertIn(f'href="#bs-c{self.b.pk}">見本 かな さん', html)
+        self.assertIn('シートがまだ無い子が 1 人', html)
+        self.assertLess(html.index(f'id="bs-c{self.b.pk}"'), html.index(f'id="bs-c{self.a.pk}"'))     # 該当者が上
+        self.assertTrue(self.b.needs_behavior_sheet)
+        self.assertFalse(self.a.needs_behavior_sheet)
+        self.cert.addon_behavior1 = False
+        self.cert.save()
+        html = self.client.get(reverse('support_plans:behavior_list')).content.decode()
+        self.assertIn('：0 人', html)
+        self.assertIn('まだいません', html)
+
+    def test_certificate_form_saves_new_fields(self):
+        from django.urls import reverse
+        html = self.client.get(reverse('beneficiaries:detail', args=[self.b.pk])).content.decode()
+        for part in ('name="contract_days"', 'name="addon_behavior1"', 'name="addon_support1"', '契約日数', '10日/月', '強度行動障害児支援加算（Ⅰ）'):
+            self.assertIn(part, html)
+        res = self.client.post(reverse('beneficiaries:certificate_update', args=[self.b.pk, self.cert.pk]), {
+            'certificate_number': '0000000001', 'granted_days': 23, 'contract_days': 12, 'monthly_cap': 4600,
+            'valid_from': '2026-04-01', 'valid_until': '2027-03-31', 'addon_support1': 'on'})
+        self.assertEqual(res.status_code, 302)
+        self.cert.refresh_from_db()
+        self.assertEqual((self.cert.contract_days, self.cert.addon_behavior1, self.cert.addon_support1), (12, False, True))
+        res = self.client.post(reverse('beneficiaries:certificate_create', args=[self.a.pk]), {
+            'granted_days': 10, 'contract_days': '', 'monthly_cap': 0, 'valid_from': '2026-04-01', 'valid_until': '2027-03-31',
+            'addon_behavior1': 'on'})
+        self.assertEqual(res.status_code, 302)
+        c = self.a.recipient_certificates.get()
+        self.assertEqual((c.contract_days, c.addon_behavior1), (None, True))

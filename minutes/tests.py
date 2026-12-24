@@ -263,3 +263,62 @@ class MinutesToManyTherapyRecordsTests(TestCase):
                                           'save_as': 'therapy'}, follow=True)
         self.assertContains(res, 'どの利用者の記録かを選んでください')
         self.assertEqual(TherapyRecord.objects.count(), 2)
+
+
+class DestinationTests(TestCase):
+    """保存先（2026-12 成の要望）：面談・担当者会議 → だれの／研修 → 何の。データは架空"""
+
+    def setUp(self):
+        from beneficiaries.models import Beneficiary
+        self.f = Facility.objects.create(name='見本の事業所')
+        self.other = Facility.objects.create(name='よその事業所')
+        self.staff = StaffAccount.objects.create_user('mn_dest', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        self.kid = Beneficiary.objects.create(facility=self.f, last_name='見本', first_name='太郎', date_of_birth=datetime.date(2016, 4, 1))
+        self.yoso = Beneficiary.objects.create(facility=self.other, last_name='よそ', first_name='の子', date_of_birth=datetime.date(2016, 4, 1))
+        self.url = reverse('minutes:index')
+
+    def save(self, **extra):
+        return self.client.post(self.url, {'title': '記録', 'held_on': '2026-12-20', 'summary': '話した内容', **extra}, follow=True)
+
+    def test_page_has_destination_dialog(self):
+        html = self.client.get(self.url).content.decode()
+        for part in ('id="mn-dest"', 'name="kind"', 'value="interview"', 'value="meeting"', 'value="training"',
+                     'name="dest_child"', '見本 太郎', 'name="dest_topic"', 'だれの？', '何の研修？'):
+            self.assertIn(part, html)
+        self.assertNotIn('よそ の子', html)
+
+    def test_save_with_destination(self):
+        res = self.save(kind='interview', dest_child=self.kid.pk)
+        self.assertContains(res, '保存先：面談：見本 太郎 さん')
+        m = Minutes.objects.get()
+        self.assertEqual((m.kind, m.beneficiary, m.topic), ('interview', self.kid, ''))
+        # 開き直すと選んだものが入っている。研修に変える
+        html = self.client.get(f'{self.url}?id={m.pk}').content.decode()
+        self.assertIn('value="interview" checked', html)
+        res = self.save(id=m.pk, kind='training', dest_topic='虐待防止研修', dest_child=self.kid.pk)
+        m.refresh_from_db()
+        self.assertEqual((m.kind, m.beneficiary, m.topic, m.dest_label), ('training', None, '虐待防止研修', '研修：虐待防止研修'))
+        self.save(kind='meeting', dest_child=self.kid.pk)
+        self.save(kind='')
+        self.assertEqual(Minutes.objects.count(), 3)
+        # 一覧：保存先の列と絞り込み
+        html = self.client.get(reverse('minutes:list')).content.decode()
+        self.assertIn('担当者会議：見本 太郎 さん', html)
+        self.assertIn('研修：虐待防止研修', html)
+        self.assertEqual(len(self.client.get(reverse('minutes:list') + '?kind=meeting').context['page'].object_list), 1)
+        self.assertEqual(len(self.client.get(reverse('minutes:list') + '?kind=none').context['page'].object_list), 1)
+        self.assertEqual(len(self.client.get(reverse('minutes:list') + '?q=虐待').context['page'].object_list), 1)
+
+    def test_needs_who_or_what(self):
+        self.assertContains(self.save(kind='interview'), 'だれのものかを選んでください')
+        self.assertContains(self.save(kind='meeting', dest_child=self.yoso.pk), 'だれのものかを選んでください')    # よその事業所の子は選べない
+        self.assertContains(self.save(kind='training', dest_topic='  '), '何の研修かを書いてください')
+        self.assertFalse(Minutes.objects.exists())
+
+    def test_old_screen_without_kind_keeps_destination(self):
+        self.save(kind='training', dest_topic='感染症')
+        m = Minutes.objects.get()
+        self.client.post(self.url, {'id': m.pk, 'title': '直した', 'held_on': '2026-12-20', 'summary': 'x'})
+        m.refresh_from_db()
+        self.assertEqual((m.title, m.kind, m.topic), ('直した', 'training', '感染症'))
