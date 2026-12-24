@@ -544,6 +544,9 @@ class CalendarDayView(FamilyView):
     申請できる日（締め切り前・休業日でない・まだ予定が無い）なら「利用する」で、その 1 日だけを申請できる
     """
     FLASH = 'family_flash_day'
+    # お迎え時間・授業終了時間の変更（2026-12 成の要望）：その日の「その他の連絡」として職員に届く。文の頭にこの見出しを付ける
+    PICKUP_HEAD = '【お迎え時間・授業終了時間の変更】'
+    PICKUP_MAX = 300
 
     def get_day(self, day):
         try:
@@ -560,7 +563,15 @@ class CalendarDayView(FamilyView):
         free = not info['use'] and not info['absent'] and not info.get('off')
         flash = request.session.pop(self.FLASH, None) if request.GET.get('done') == '1' else None
         request_tab = request.GET.get('tab') != 'activity'
+        # この日について送った「お迎え時間・授業終了時間の変更」（もう一方の保護者が送ったものも出す）
+        pickups = [m for m in FamilyMessage.objects.filter(
+            facility=self.facility, beneficiary=self.child, kind=FamilyMessage.KIND_OTHER, target_date=day).order_by('created_at')
+            if m.body.startswith(self.PICKUP_HEAD)]
+        for m in pickups:
+            m.text = m.body[len(self.PICKUP_HEAD):].strip()
         return self.page('familyapp/calendar_day.html', **info, ym=f'{day.year}-{day.month:02d}', flash=flash,
+                         pickups=pickups, pickup_open=day >= timezone.localdate(), pickup_max=self.PICKUP_MAX,
+                         pickup_error=request.session.pop(self.FLASH + '_err', None) or '',
                          request_tab=request_tab, can_apply=request_tab and open_ and free and not closed,
                          # 締め切りを過ぎた、この先の日（きょうから、申請できる最初の日の前まで）
                          past_due=request_tab and free and not closed and timezone.localdate() <= day < window[0])
@@ -568,6 +579,18 @@ class CalendarDayView(FamilyView):
     def post(self, request, day):
         day = self.get_day(day)
         url = reverse('familyapp:calendar_day', args=[day.isoformat()])
+        if request.POST.get('action') == 'pickup':
+            tab = '&tab=activity' if request.POST.get('tab') == 'activity' else ''
+            text = (request.POST.get('body') or '').strip()[:self.PICKUP_MAX]
+            if day < timezone.localdate():
+                request.session[self.FLASH + '_err'] = '過ぎた日の連絡は送れません。'
+            elif not text:
+                request.session[self.FLASH + '_err'] = '内容を書いてから送信してください（例：13:30下校）。'
+            else:
+                services.create_messages(self.facility, self.child, self.guardian, FamilyMessage.KIND_OTHER, [day],
+                                         body=f'{self.PICKUP_HEAD}\n{text}')
+                request.session[self.FLASH] = 'pickup'
+            return redirect(url + '?done=1' + tab + '#pickup')
         days = yotei.clean_days([day.isoformat()], request_window())
         made = []
         if days:

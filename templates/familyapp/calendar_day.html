@@ -1,5 +1,11 @@
 {% extends 'familyapp/base.html' %}
 {% block title %}{{ day|date:'n月j日' }}の予定{% endblock %}
+{% block extra_css %}
+<style>
+  .fm-pk-state { float: right; margin: 0 0 6px 8px; white-space: nowrap; font-size: .78rem; padding: 2px 9px; border-radius: 999px; background: #f1eee8; color: #666; }
+  .fm-pk-state.ok { background: #e3f3e6; color: #1e6b33; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="fm-title"><a href="{% url 'familyapp:calendar' %}?ym={{ ym }}{% if request_tab %}&amp;tab=request{% endif %}" aria-label="カレンダーへもどる"><i class="bi bi-chevron-left"></i></a>{{ day|date:'n月j日' }}（{{ weekday }}）{% if is_today %}<span class="badge rounded-pill" style="background:var(--brand);font-size:.7rem;">きょう</span>{% endif %}</div>
 {% if flash == 'made' %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>{{ day|date:'n月j日' }}の利用を申請しました。</div>
@@ -26,6 +32,36 @@ document.getElementById('day-apply').addEventListener('submit', function (e) {
 </script>
 {% elif past_due %}<div class="fm-meta mt-2 text-center">この日の申請は締め切りました（締め切りは、前の月の末日）。利用したいときは、お電話でご連絡ください。</div>
 {% endif %}
+
+{# お迎え時間・授業終了時間の変更（連絡帳 保護者より と同じ作り。2026-12 成の要望）。職員の「保護者からの連絡」のこの日に届く #}
+<div id="pickup" class="mt-3">
+  {% if flash == 'pickup' %}<div class="alert alert-success"><i class="bi bi-check-circle-fill me-1"></i>送信しました。</div>{% endif %}
+  {% if pickup_error %}<div class="alert alert-danger">{{ pickup_error }}</div>{% endif %}
+  {% for m in pickups %}
+  <div class="fm-card mb-2">
+    <span class="fm-pk-state{% if m.is_confirmed %} ok{% endif %}"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> {% if m.is_confirmed %}職員が確認しました{% else %}送信済み{% endif %}</span>
+    <div class="fw-bold" style="font-size:.85rem;color:#6b6257;">お迎え時間・授業終了時間の変更</div>
+    <div class="fm-text" style="overflow-wrap:anywhere;">{{ m.text }}</div>
+    <div class="fm-meta mt-2" style="clear:both;">{{ m.created_at|date:'n/j H:i' }}</div>
+  </div>
+  {% endfor %}
+  {% if pickup_open %}
+  <form method="post" class="fm-card" id="fm-pickup">
+    {% csrf_token %}<input type="hidden" name="action" value="pickup">{% if not request_tab %}<input type="hidden" name="tab" value="activity">{% endif %}
+    <label for="fm-pickup-body" class="fw-bold mb-2">お迎え時間・授業終了時間の変更</label>
+    <textarea name="body" id="fm-pickup-body" class="form-control mb-3" rows="3" maxlength="{{ pickup_max }}" style="font-size:1rem;"
+              placeholder="例：13:30下校"></textarea>
+    <button type="submit" class="fm-btn" id="fm-pickup-send">送信</button>
+    <div class="fm-meta mt-2">短縮授業や、普段と下校時間が変わる場合等はこちらでお知らせください</div>
+  </form>
+  <script>
+  document.getElementById('fm-pickup').addEventListener('submit', function (e) {
+    if (!document.getElementById('fm-pickup-body').value.trim()) { e.preventDefault(); document.getElementById('fm-pickup-body').focus(); return; }
+    document.getElementById('fm-pickup-send').disabled = true;
+  });
+  </script>
+  {% endif %}
+</div>
 
 <a href="{% url 'familyapp:calendar' %}?ym={{ ym }}{% if request_tab %}&amp;tab=request{% endif %}" class="btn btn-outline-secondary w-100 mt-3">カレンダーへもどる</a>
 {% endblock %}

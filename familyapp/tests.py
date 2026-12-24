@@ -1053,3 +1053,44 @@ class ScreenTests(FamilyAppTestCase):
         self.assertEqual(r.status_code, 401)
         book.refresh_from_db()
         self.assertFalse(book.is_read)
+
+
+class PickupChangeTests(FamilyAppTestCase):
+    """カレンダーの日の画面の「お迎え時間・授業終了時間の変更」（2026-12 成の要望）。職員の「保護者からの連絡」のその日に届く"""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+        self.day = self.today + datetime.timedelta(days=5)
+        self.url = reverse('familyapp:calendar_day', args=[self.day.isoformat()])
+
+    def test_form_and_send(self):
+        html = self.client.get(self.url).content.decode()
+        for part in ('お迎え時間・授業終了時間の変更', 'placeholder="例：13:30下校"', '>送信</button>',
+                     '短縮授業や、普段と下校時間が変わる場合等はこちらでお知らせください'):
+            self.assertIn(part, html)
+        self.assertLess(html.index('id="fm-pickup"'), html.index('カレンダーへもどる</a>'))
+        r = self.client.post(self.url, {'action': 'pickup', 'body': ' 13:30下校 '}, follow=True)
+        self.assertContains(r, '送信しました。')
+        self.assertContains(r, '13:30下校')
+        self.assertContains(r, '送信済み')
+        m = FamilyMessage.objects.get()
+        self.assertEqual((m.kind, m.target_date, m.beneficiary, m.account), (FamilyMessage.KIND_OTHER, self.day, self.taro, self.account))
+        self.assertEqual(m.body, '【お迎え時間・授業終了時間の変更】\n13:30下校')
+        self.assertFalse(m.is_confirmed)
+        self.assertEqual(FamilyMessage.objects.filter(facility=self.f, target_date=self.day, confirmed_at__isnull=True).count(), 1)
+
+    def test_empty_and_past(self):
+        r = self.client.post(self.url, {'action': 'pickup', 'body': '   '}, follow=True)
+        self.assertContains(r, '内容を書いてから送信してください')
+        past = self.today - datetime.timedelta(days=1)
+        url = reverse('familyapp:calendar_day', args=[past.isoformat()])
+        self.assertNotContains(self.client.get(url), 'id="fm-pickup"')
+        self.client.post(url, {'action': 'pickup', 'body': '13:30下校'})
+        self.assertFalse(FamilyMessage.objects.exists())
+
+    def test_apply_still_works(self):
+        """「利用する」（action なし）は、これまでどおり"""
+        day = views.request_window()[0]
+        r = self.client.post(reverse('familyapp:calendar_day', args=[day.isoformat()]), follow=True)
+        self.assertContains(r, 'の利用を申請しました')
