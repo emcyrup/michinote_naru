@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'planbook',
     'therapy',
     'minutes',
+    'training',  # 職員の研修
     'transport',
     'surveys',
     'daily',
