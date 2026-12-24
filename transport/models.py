@@ -206,6 +206,7 @@ class RoutePattern(models.Model):
     vehicle = models.ForeignKey(Vehicle, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='車両')
     driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='運転手')
     depart_time = models.TimeField(null=True, blank=True, verbose_name='出発の時刻')
+    attendant = models.CharField(max_length=50, blank=True, verbose_name='添乗員')
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -240,9 +241,16 @@ class DayRoute(models.Model):
     vehicle = models.ForeignKey(Vehicle, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='車両')
     driver = models.ForeignKey(Driver, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='運転手')
     depart_time = models.TimeField(null=True, blank=True, verbose_name='出発の時刻')
+    attendant = models.CharField(max_length=50, blank=True, verbose_name='添乗員')
     note = models.CharField(max_length=100, blank=True, verbose_name='備考')
     order = models.PositiveSmallIntegerField(default=0)
     pattern = models.ForeignKey(RoutePattern, on_delete=models.SET_NULL, null=True, blank=True, related_name='+', verbose_name='もとのパターン')
+    # 送迎記録（2026-12 成の要望）：実際に出た時刻・戻った時刻と、降りたあとの車内・忘れ物の確認
+    actual_depart = models.TimeField(null=True, blank=True, verbose_name='実際に出発した時刻')
+    actual_return = models.TimeField(null=True, blank=True, verbose_name='事業所に戻った時刻')
+    checked_at = models.DateTimeField(null=True, blank=True, verbose_name='車内・忘れ物を確認した日時')
+    checked_by = models.ForeignKey('accounts.StaffAccount', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                   verbose_name='確認した職員')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -262,6 +270,7 @@ class DayRouteStop(models.Model):
     place = models.CharField(max_length=100, blank=True, verbose_name='場所')
     # いつもの時刻（パターンから写したときの時刻）。その日の時刻がこれと違えば、一覧で色と注釈を付ける
     usual_time = models.TimeField(null=True, blank=True, verbose_name='いつもの時刻')
+    actual_time = models.TimeField(null=True, blank=True, verbose_name='実際の時刻（乗った・送り届けた）')
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:

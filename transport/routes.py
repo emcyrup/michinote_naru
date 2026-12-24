@@ -62,10 +62,11 @@ def rider_rows(facility, direction, stops=None, weekday=None, day=None):
         coming = bool(v and v.status != ScheduledVisit.STATUS_ABSENT)
         rows.append({
             'beneficiary': b, 'on': s is not None, 'time': s.time if s else None, 'place': s.place if s else '',
+            'no': (s.order + 1) if s else '',
             'default_time': p.time(direction) if p else None, 'default_place': p.place(direction) if p else '',
             'regular': regular, 'coming': coming, 'absent': bool(v and not coming), 'has_visit': v is not None,
         })
-    rows.sort(key=lambda r: (not r['on'], not (r['coming'] or r['regular'])))
+    rows.sort(key=lambda r: (not r['on'], r['no'] or 0, not (r['coming'] or r['regular'])))
     return rows
 
 
@@ -79,10 +80,13 @@ def _read_route(facility, post):
     for raw in post.getlist('riders'):
         pk = to_int(raw)
         if pk in ids:
-            riders.append({'pk': pk, 'time': parse_hm(post.get(f't_{pk}')), 'place': (post.get(f'p_{pk}') or '').strip()[:100]})
-    riders.sort(key=lambda r: (r['time'] is None, r['time'] or datetime.time(0, 0)))
+            riders.append({'pk': pk, 'time': parse_hm(post.get(f't_{pk}')), 'place': (post.get(f'p_{pk}') or '').strip()[:100],
+                           'no': to_int(post.get(f'o_{pk}'))})
+    # 並び：順番の数を入れてあればその順（2026-12 成：選んだ順に行程へ並べる）。無い子は、時刻の早い順でそのあと
+    riders.sort(key=lambda r: (r['no'] is None or r['no'] < 1, r['no'] or 0, r['time'] is None, r['time'] or datetime.time(0, 0)))
     problem = '' if name else '便の名前を入れてください（例：1便）。'
-    return {'name': name, 'vehicle': vehicle, 'driver': driver, 'depart_time': parse_hm(post.get('depart_time'))}, riders, problem
+    return {'name': name, 'vehicle': vehicle, 'driver': driver, 'depart_time': parse_hm(post.get('depart_time')),
+            'attendant': (post.get('attendant') or '').strip()[:50]}, riders, problem
 
 
 def save_pattern(facility, post, pattern=None, weekday=0, direction=DIRECTION_PICKUP):
@@ -105,12 +109,13 @@ def save_day_route(facility, post, route=None, day=None, direction=DIRECTION_PIC
     values, riders, problem = _read_route(facility, post)
     if problem:
         return None, problem
-    usual = {}
+    usual, actual = {}, {}
     if route is None:
         route = DayRoute(facility=facility, date=day, direction=direction,
                          order=DayRoute.objects.filter(facility=facility, date=day, direction=direction).count())
     else:
         usual = {s.beneficiary_id: s.usual_time for s in route.stops.all()}
+        actual = {s.beneficiary_id: s.actual_time for s in route.stops.all()}
     for k, v in values.items():
         setattr(route, k, v)
     route.note = (post.get('note') or '').strip()[:100]
@@ -119,7 +124,7 @@ def save_day_route(facility, post, route=None, day=None, direction=DIRECTION_PIC
     profiles = {p.beneficiary_id: p.time(route.direction) for p in TransportProfile.objects.filter(beneficiary_id__in=[r['pk'] for r in riders])}
     route.stops.all().delete()
     DayRouteStop.objects.bulk_create([DayRouteStop(route=route, beneficiary_id=r['pk'], time=r['time'], place=r['place'], order=i,
-                                                   usual_time=usual.get(r['pk']) or profiles.get(r['pk']))
+                                                   usual_time=usual.get(r['pk']) or profiles.get(r['pk']), actual_time=actual.get(r['pk']))
                                       for i, r in enumerate(riders)])
     return route, ''
 
@@ -185,7 +190,7 @@ def apply_month(facility, year, month, overwrite=False, start=None):
                 DayRoute.objects.filter(facility=facility, date=day, direction=direction).delete()
             for i, p in enumerate(todo):
                 r = DayRoute.objects.create(facility=facility, date=day, direction=direction, name=p.name, vehicle=p.vehicle,
-                                            driver=p.driver, depart_time=p.depart_time, order=i, pattern=p)
+                                            driver=p.driver, depart_time=p.depart_time, attendant=p.attendant, order=i, pattern=p)
                 DayRouteStop.objects.bulk_create([DayRouteStop(route=r, beneficiary_id=s.beneficiary_id, time=s.time, place=s.place,
                                                                usual_time=s.time, order=s.order) for s in p.stops.all()])
                 made += 1
@@ -204,6 +209,7 @@ def day_board(facility, day):
     routes = list(DayRoute.objects.filter(facility=facility, date=day).select_related('vehicle', 'driver')
                   .prefetch_related('stops__beneficiary'))
     profiles = {p.beneficiary_id: p for p in TransportProfile.objects.filter(beneficiary_id__in=list(visits))}
+    notes = parent_notes(facility, day)
     sections, alerts = [], 0
     for direction, label in DIRECTIONS:
         rows, riding = [], set()
@@ -216,6 +222,7 @@ def day_board(facility, day):
                 s.no_visit = v is None
                 s.absent = bool(v and v.status == ScheduledVisit.STATUS_ABSENT)
                 s.changed = s.time_changed
+                s.parent_notes = notes.get(s.beneficiary_id, []) if direction == DIRECTION_PICKUP else []
                 if s.no_visit or s.absent:
                     alerts += 1
                 riding.add(s.beneficiary_id)
@@ -233,8 +240,16 @@ def day_board(facility, day):
             if wants:
                 unassigned.append(v.beneficiary)
         unassigned.sort(key=lambda b: (b.last_name_kana, b.first_name_kana, b.pk))
+        # 同じ子が迎え・送りの両方に出るので、写しに付ける（保護者の時間変更の連絡は、迎えの側にだけ出す）
+        import copy
+        unassigned = [copy.copy(b) for b in unassigned]
+        for b in unassigned:
+            b.pickup_notes = notes.get(b.pk, []) if direction == DIRECTION_PICKUP else []
         sections.append({'direction': direction, 'label': label, 'routes': rows, 'unassigned': unassigned})
-    return {'sections': sections, 'alerts': alerts, 'coming': sum(1 for v in visits.values() if v.status != ScheduledVisit.STATUS_ABSENT),
+    # 便に乗っていない子の連絡も見落とさないよう、その日の時間変更の連絡をまとめて出す
+    names = {b_id: v.beneficiary.full_name for b_id, v in visits.items()}
+    note_list = [{'name': names.get(b_id) or '', 'pk': b_id, 'texts': texts} for b_id, texts in notes.items()]
+    return {'notes': note_list, 'sections': sections, 'alerts': alerts, 'coming': sum(1 for v in visits.values() if v.status != ScheduledVisit.STATUS_ABSENT),
             'has_routes': bool(routes), 'changed': sum(1 for r in routes for s in r.stop_list if s.changed)}
 
 
@@ -244,3 +259,134 @@ def direction_label(direction):
 
 def clean_direction(value):
     return value if value in (DIRECTION_PICKUP, DIRECTION_DROPOFF) else DIRECTION_PICKUP
+
+
+# ---------------------------------------------------------------- 当日の変更・時刻の計算・送迎記録（2026-12 成の要望）
+# 保護者アプリの「お迎え時間・授業終了時間の変更」で届く連絡の見出し（familyapp.views.CalendarDayView.PICKUP_HEAD と同じ文）
+PICKUP_HEAD = '【お迎え時間・授業終了時間の変更】'
+ROUND_MINUTES = 15
+
+
+def parent_notes(facility, day):
+    """その日について保護者から届いた「お迎え時間・授業終了時間の変更」：{利用者の番号: [文…]}"""
+    try:
+        from family.models import FamilyMessage
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for m in FamilyMessage.objects.filter(facility=facility, kind=FamilyMessage.KIND_OTHER, target_date=day,
+                                          beneficiary__isnull=False, body__startswith=PICKUP_HEAD).order_by('created_at'):
+        out.setdefault(m.beneficiary_id, []).append(m.body[len(PICKUP_HEAD):].strip())
+    return out
+
+
+def round_up(minutes, unit=ROUND_MINUTES):
+    """所要時間を 15 分単位で切り上げる（16 分 → 30 分・32 分 → 45 分・15 分 → 15 分）"""
+    minutes = int(minutes or 0)
+    return ((minutes + unit - 1) // unit) * unit if minutes > 0 else 0
+
+
+def _shift(t, minutes):
+    """時刻に分を足す（引く）。日をまたぐときは None"""
+    total = t.hour * 60 + t.minute + minutes
+    return datetime.time(total // 60, total % 60) if 0 <= total < 24 * 60 else None
+
+
+def stop_address(stop, direction):
+    """その子の行き先の住所：迎えは学校（無ければ自宅）、送りは自宅"""
+    b = stop.beneficiary
+    if direction == DIRECTION_PICKUP and b.school_id and b.school.address:
+        return b.school.address
+    return b.address or ''
+
+
+def calc_times(facility, route):
+    """
+    所要時間（15 分単位で切り上げ）から時刻を出して保存する。
+      迎え：最初の子の時刻（学校の下校の時刻など）に着くように、事業所を出る時刻を逆算する
+      送り：出発の時刻から、事業所 → 各家庭の到着の予定を、時刻の空いている子に入れる
+    戻り値：(変えた数, 分からなかった理由の並び)
+    """
+    from . import routing
+    base = routing.normalize_address(facility.address)
+    if not base:
+        return 0, ['事業所の住所が入っていません（施設設定）。']
+    stops = list(route.stops.select_related('beneficiary__school'))
+    if not stops:
+        return 0, ['乗る子が、まだいません。']
+    changed, problems = 0, []
+    if route.direction == DIRECTION_PICKUP:
+        first = stops[0]
+        if not first.time:
+            return 0, [f'{first.beneficiary.full_name} さんの迎えの時刻が入っていません。']
+        addr = stop_address(first, route.direction)
+        est = routing.estimate(base, addr) if addr else None
+        if est is None:
+            return 0, [f'{first.beneficiary.full_name} さんの迎えの場所（学校か自宅）の住所から、所要時間を出せませんでした。']
+        depart = _shift(first.time, -round_up(est.minutes))
+        if depart and depart != route.depart_time:
+            route.depart_time = depart
+            route.save(update_fields=['depart_time', 'updated_at'])
+            changed = 1
+        return changed, problems
+    if not route.depart_time:
+        return 0, ['送りの便の出発の時刻が入っていません。']
+    for s in stops:
+        if s.time:
+            continue
+        addr = stop_address(s, route.direction)
+        est = routing.estimate(base, addr) if addr else None
+        when = _shift(route.depart_time, round_up(est.minutes)) if est else None
+        if when is None:
+            problems.append(f'{s.beneficiary.full_name} さんの自宅の住所から、所要時間を出せませんでした。')
+            continue
+        s.time = when
+        s.save(update_fields=['time'])
+        changed += 1
+    return changed, problems
+
+
+def add_to_route(facility, route, child, position=None):
+    """その日の便に、子を足す（position＝何番目に入れるか。1 が先頭。空なら最後）。もう乗っていれば False"""
+    if route.stops.filter(beneficiary=child).exists():
+        return False
+    stops = list(route.stops.all())
+    profile = TransportProfile.objects.filter(beneficiary=child).first()
+    new = DayRouteStop(route=route, beneficiary=child, time=profile.time(route.direction) if profile else None,
+                       place=(profile.place(route.direction) if profile else '')[:100],
+                       usual_time=profile.time(route.direction) if profile else None)
+    at = len(stops) if not position or position < 1 else min(position - 1, len(stops))
+    stops.insert(at, new)
+    for i, s in enumerate(stops):
+        s.order = i
+        s.save() if s.pk is None else s.save(update_fields=['order'])
+    return True
+
+
+def drop_missing(facility, day):
+    """その日の便から、欠席の子・来所予定の無い子を外す。外した人数を返す"""
+    coming = set(ScheduledVisit.objects.filter(facility=facility, date=day).exclude(status=ScheduledVisit.STATUS_ABSENT)
+                 .values_list('beneficiary_id', flat=True))
+    qs = DayRouteStop.objects.filter(route__facility=facility, route__date=day).exclude(beneficiary_id__in=coming)
+    n = qs.count()
+    qs.delete()
+    return n
+
+
+def save_record(route, post, staff):
+    """送迎記録：実際に出た時刻・戻った時刻・子どもごとの実際の時刻・車内と忘れ物の確認"""
+    from django.utils import timezone
+    route.actual_depart = parse_hm(post.get('actual_depart'))
+    route.actual_return = parse_hm(post.get('actual_return'))
+    if post.get('checked'):
+        if route.checked_at is None:
+            route.checked_at, route.checked_by = timezone.now(), staff
+    else:
+        route.checked_at, route.checked_by = None, None
+    route.save(update_fields=['actual_depart', 'actual_return', 'checked_at', 'checked_by', 'updated_at'])
+    for s in route.stops.all():
+        t = parse_hm(post.get(f'a_{s.pk}'))
+        if t != s.actual_time:
+            s.actual_time = t
+            s.save(update_fields=['actual_time'])
+    return route
