@@ -145,7 +145,7 @@ class SheetAiView(SheetMixin, View):
             return JsonResponse({'error': '欄に、単語やメモを書いてから押してください。'}, status=400)
         ctx = data.get('context') if isinstance(data.get('context'), dict) else {}
         others = {str(k)[:40]: str(v)[:1500] for k, v in list(ctx.items())[:12]}
-        text, error = behavior.compose(field, memo, current, behavior.context_text(sheet.beneficiary, others))
+        text, error = behavior.compose(field, memo, current, behavior.context_text(sheet.beneficiary, others), sheet.facility)
         if error is not None:
             return error
         if not text:

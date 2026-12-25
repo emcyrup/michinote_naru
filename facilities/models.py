@@ -187,6 +187,11 @@ class Facility(models.Model):
     trial_ai_used = models.PositiveIntegerField(default=0, verbose_name='お試しの AI を使った回数')
     # 音声入力（サーバーの Whisper）に渡す「よく使う言葉」。職員や利用者の名前・活動名は自動で足すので、それ以外の専門用語など
     speech_words = models.TextField(blank=True, verbose_name='音声入力でよく使う言葉')
+    # 文章の決まり（ai_assist/style.py）：AI が文を作るときに守らせる。空ならいままでどおり
+    ai_style_rules = models.TextField(blank=True, verbose_name='文章の決まり：書き方のルール（1 行に 1 つ）')
+    ai_forbidden_words = models.TextField(blank=True, verbose_name='文章の決まり：使わない言葉（1 行に 1 つ。「言葉→言いかえ」も可）')
+    ai_good_examples = models.TextField(blank=True, verbose_name='文章の決まり：良い例')
+    ai_bad_examples = models.TextField(blank=True, verbose_name='文章の決まり：悪い例')
     # 言葉づかいの辞書（ai_assist/wording.py）。1 行に「言葉=言いかえ」。行頭「-」で標準の辞書から外す
     word_rules = models.TextField(blank=True, verbose_name='言葉づかいの辞書（保存前に知らせる言葉）')
     # オンにすると、ログイン画面の「職員として新しく登録」をコードなしで受け付ける（承認は管理者が行う）
