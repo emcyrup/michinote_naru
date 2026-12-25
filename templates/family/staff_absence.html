@@ -7,16 +7,18 @@
   .bk-name { font-size: 1.2rem; font-weight: 700; }
   .bk-state { font-size: .82rem; padding: 2px 10px; border-radius: 999px; background: #f1eee8; color: #555; }
   .bk-state.ok { background: #e3f3e6; color: #1e6b33; }
-  /* 保護者からの連絡（「保護者からの連絡」の画面と同じ見た目） */
+  /* 保護者からの連絡（「保護者からの連絡」の画面と同じ見た目。templates/family/_inbox_card.html） */
   .fmsg { background: #fff; border: 1px solid #e6e1d8; border-radius: 12px; padding: 12px 14px; }
   .fmsg + .fmsg { margin-top: 8px; }
-  .fmsg-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  .fmsg-name { font-size: 1.05rem; font-weight: 700; }
-  .fmsg-kind { font-size: .78rem; padding: 1px 9px; border-radius: 999px; background: #fde8e6; color: #b3261e; }
-  .fmsg-what, .fmsg-body { color: #c62828; font-weight: 700; }
-  .fmsg-body { white-space: pre-wrap; font-size: 1.02rem; margin: 6px 0; }
-  .fmsg-meta { font-size: .78rem; color: #777; }
-  .fmsg-ok { color: #1e6b33; font-size: .88rem; font-weight: 700; }
+  .fmsg.is-done { background: #fafaf8; }
+  .fmsg-name { font-size: 1.1rem; font-weight: 700; }
+  .fmsg-kind { font-size: 1rem; font-weight: 700; color: #444; margin-top: 2px; }
+  .fmsg-kind.is-absence { color: #c62828; }
+  .fmsg-body { white-space: pre-wrap; font-size: 1rem; color: #222; margin-top: 4px; }
+  .fmsg-meta { font-size: .8rem; color: #777; margin-top: 6px; }
+  .fmsg-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+  .fmsg-ok { color: #1e6b33; font-size: .95rem; font-weight: 700; padding: 8px 4px; }
+  .fmsg-confirm { padding: 8px 26px; font-weight: 700; }
   /* 欠席時の対応の記録 */
   .ab-card { background: #fff; border: 1px solid #e6e1d8; border-radius: 12px; padding: 14px; }
   .ab-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
@@ -54,18 +56,7 @@
 
   <div class="daylist-head">保護者からの連絡（{{ day|date:'n月j日' }}）</div>
   {% for m in msgs %}
-  <div class="fmsg">
-    <div class="fmsg-head">
-      <span class="fmsg-name">{{ b.full_name }} さん</span>
-      <span class="fmsg-kind">{{ m.title }}</span>
-    </div>
-    <div class="fmsg-what">欠席します{% if m.reason %}（{{ m.get_reason_display }}）{% endif %}</div>
-    {% if m.body %}<div class="fmsg-body">{{ m.body }}</div>{% endif %}
-    <div class="fmsg-meta">{{ m.sender_name }}・{{ m.created_at|date:'n/j H:i' }} 受信</div>
-    {% if m.is_confirmed %}<div class="mt-1"><span class="fmsg-ok"><i class="bi bi-check-circle-fill"></i> 確認済み</span>
-      <span class="fmsg-meta">{{ m.confirmed_at|date:'n/j H:i' }}{% if m.confirmed_by %}・{{ m.confirmed_by.get_full_name|default:m.confirmed_by.username }}{% endif %}</span></div>
-    {% else %}<div class="fmsg-meta mt-1">まだ確認していません（<a href="{% url 'family:staff_inbox' %}?date={{ m.sent_on|date:'Y-m-d' }}">保護者からの連絡</a>で確認）</div>{% endif %}
-  </div>
+  {% include 'family/_inbox_card.html' with back_child=b.pk %}
   {% empty %}
   <div class="ab-small ms-1">この日の欠席連絡は、保護者アプリからは届いていません（電話などで受けたときは、下に書きます）。</div>
   {% endfor %}

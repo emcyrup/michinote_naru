@@ -469,6 +469,9 @@ class StaffConfirmView(LoginRequiredMixin, View):
                 text += f'この連絡は {message.target_date.month}月{message.target_date.day}日 のページに移りました。'
             messages.success(request, text)
         from django.urls import reverse
+        child = request.POST.get('child') or ''
+        if child.isdigit():          # 連絡帳の欠席の子の画面から確認したときは、その画面へ戻る
+            return redirect(f'{reverse("family:staff_absence", args=[int(child)])}?date={back.isoformat()}')
         return redirect(f'{reverse("family:staff_inbox")}?date={back.isoformat()}')
 
 

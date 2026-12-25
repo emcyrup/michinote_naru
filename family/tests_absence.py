@@ -39,7 +39,10 @@ class AbsenceRecordTests(Base):
         html = self.sc.get(reverse('family:staff_book') + f'?date={self.day.isoformat()}').content.decode()
         self.assertIn(self.url.replace('&', '&amp;'), html)                       # 欠席（グレー）の子は、この画面へ
         html = self.sc.get(self.url).content.decode()
-        for text in ('欠席します（病欠）', 'インフルエンザのため', '見本 母（母）', '確認済み',
+        self.assertNotIn('欠席します', html)                                       # 「保護者からの連絡」と同じ見せ方（送った人の名前・確認した職員は出さない）
+        self.assertNotIn('見本 母（母）・', html)
+        self.assertIn('fmsg-kind is-absence', html)
+        for text in ('欠席（病欠）', 'インフルエンザのため', '受信', '確認済み',
                      '相談援助の概要', '相談支援の方法', '欠席理由', '備考欄', '次回利用予定日', '欠席時対応加算', '該当しない'):
             self.assertIn(text, html)
         self.assertIn('name="contact_person" value="母"', html)                  # 連絡者は「母」から
