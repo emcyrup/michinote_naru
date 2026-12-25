@@ -81,7 +81,8 @@ def write(child, memo='', activity='', points=None):
         parts.append('【観点ごとの職員の確認結果】\n' + '\n'.join(f'・{p["text"]} → {ANSWERS[p["answer"]]}' for p in answered))
     if memo:
         parts.append(f'【職員のメモ】\n{memo}')
-    raw, error = ask_ai(BOOK_PROMPT, '\n\n'.join(parts), 1000)
+    from ai_assist import style as ai_style
+    raw, error = ask_ai(BOOK_PROMPT + ai_style.rules_text(child.facility), '\n\n'.join(parts), 1000)
     if error is not None:
         return '', error
     return _with_name(clean_ai_text(raw), child), None

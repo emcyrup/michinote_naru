@@ -70,3 +70,45 @@ class BookWritingTests(Base):
         c.force_login(other)
         self.assertEqual(c.post(self.ai, json.dumps({'action': 'write', 'memo': 'x'}), content_type='application/json').status_code, 404)
         self.assertFalse(ContactBook.objects.exists())                                 # AI は文を作るだけ（保存・送信はしない）
+
+
+class StyleRulesTests(Base):
+    """施設設定の「文章の決まり」（ai_assist/style.py）：AI の指示の最後に足す。空なら何も足さない"""
+
+    def test_rules_text_and_forbidden(self):
+        from ai_assist import style
+        self.assertEqual(style.rules_text(self.f), '')
+        self.assertEqual(style.rules_text(None), '')
+        self.f.ai_style_rules = '前向きに書く'
+        self.f.ai_forbidden_words = '問題行動→気になる行動\nパニック'
+        self.f.ai_good_examples = 'きょうは最後まで座れました。'
+        self.f.ai_bad_examples = '指示に従えなかった。'
+        text = style.rules_text(self.f)
+        for part in ('書き方の決まり', '- 前向きに書く', '- 問題行動→気になる行動', '良い例', '悪い例'):
+            self.assertIn(part, text)
+        self.assertEqual(style.forbidden_found(self.f, '問題行動とパニックが無かった'), ['問題行動', 'パニック'])
+        self.assertEqual(style.forbidden_found(self.f, '楽しく過ごした'), [])
+
+    def test_saved_in_settings_and_sent_to_the_book_ai(self):
+        from . import book_ai
+        sc = self.client_class()
+        sc.force_login(self.staff)
+        url = reverse('facilities:settings')
+        self.assertContains(sc.get(url), 'name="ai_style_rules"')
+        sc.post(reverse('facilities:feature_settings'), {'style_form': '1', 'home_icons': 'on', 'use_family_page': 'on',
+                      'journal_sections': ['observation'], 'ai_style_rules': '短い文で書く\r\nやさしい言葉で', 'ai_forbidden_words': 'できなかった',
+                      'ai_good_examples': '', 'ai_bad_examples': ''})
+        self.f.refresh_from_db()
+        self.assertEqual(self.f.ai_style_rules, '短い文で書く\nやさしい言葉で')
+        self.taro.refresh_from_db()
+        with mock.patch('ai_assist.quick.ask_ai', return_value=('{名前}は楽しみました。', None)) as ask:
+            book_ai.write(self.taro, memo='公園')
+        self.assertIn('- 短い文で書く', ask.call_args[0][0])
+        self.assertIn('- できなかった', ask.call_args[0][0])
+        # 決まりが空なら、指示はいままでどおり
+        self.f.ai_style_rules = self.f.ai_forbidden_words = ''
+        self.f.save()
+        self.taro.refresh_from_db()
+        with mock.patch('ai_assist.quick.ask_ai', return_value=('{名前}は楽しみました。', None)) as ask:
+            book_ai.write(self.taro, memo='公園')
+        self.assertEqual(ask.call_args[0][0], book_ai.BOOK_PROMPT)

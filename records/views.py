@@ -23,6 +23,7 @@ from .models import DailyRecord, ActivityTag, DailyRecordPhoto, PaperScan, Recor
 from . import questions
 from facilities.context_processors import get_terms
 from ai_assist import trial
+from ai_assist import style as ai_style
 from ai_assist.text import JAPANESE_RULES, clean_ai_dict, clean_ai_text, effort_kwargs
 from .paper import extract_paper_scan
 from config.utils import safe_next, to_int
@@ -831,7 +832,7 @@ class AiPolishView(LoginRequiredMixin, View):
         prompt = self.PROMPTS.get(field_key, self.PROMPTS['observation'])
 
         # タグが選択されている場合はプロンプトに追記する
-        user_content = f'{prompt}\n\n{JAPANESE_RULES}\n\n【メモ】\n{memo}'
+        user_content = f'{prompt}\n\n{JAPANESE_RULES}{ai_style.rules_text(request.user.facility)}\n\n【メモ】\n{memo}'
         if tags:
             user_content += f'\n\n【選択されたタグ（活動・支援内容）】\n{tags}'
 
@@ -956,7 +957,7 @@ class AiGenerateAllView(LoginRequiredMixin, View):
                 model=settings.AI_TEXT_MODEL,
                 max_tokens=2048,
                 **effort_kwargs(settings.AI_TEXT_MODEL),
-                system=self.build_prompt(request.user.facility.journal_text_keys(), length),
+                system=self.build_prompt(request.user.facility.journal_text_keys(), length) + ai_style.rules_text(request.user.facility),
                 messages=[{'role': 'user', 'content': user_content}],
             )
             trial.use(request.user.facility)

@@ -506,6 +506,21 @@
         </div>
         <div class="form-text">新人の職員でも書き漏れが無いように、日誌を「確定」で保存するときに足りない項目があれば下書きのまま保存して知らせます（入力の画面にも「確定の前のチェック」を出します）。何も選ばなければ、これまでどおり確定できます。良い記録の例は<a href="{% url 'records:examples' %}">記録の例</a>の画面で見られます。</div>
       </div>
+      <div class="mt-3" id="ai-style">
+        <input type="hidden" name="style_form" value="1">
+        <div class="small fw-semibold mb-1"><i class="bi bi-pencil-square me-1"></i>文章の決まり（AI が文を作るときに守らせる）</div>
+        <p class="form-text mt-0">連絡帳の文・日誌の一括生成と「整える」・支援計画シートの「文にする」の AI に、毎回伝えます。空ならいままでどおり。保存の前に知らせる「言葉づかいの辞書」とは別です。</p>
+        <div class="row g-2 mb-3">
+          <div class="col-md-6"><label class="small mb-0">書き方のルール（1 行に 1 つ）</label>
+            <textarea name="ai_style_rules" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：保護者向けは前向きな言い方にする&#10;例：専門用語は使わず、分かる言葉にする">{{ facility.ai_style_rules }}</textarea></div>
+          <div class="col-md-6"><label class="small mb-0">使わない言葉（1 行に 1 つ。「言葉→言いかえ」も可）</label>
+            <textarea name="ai_forbidden_words" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：問題行動→気になる行動&#10;例：できなかった">{{ facility.ai_forbidden_words }}</textarea></div>
+          <div class="col-md-6"><label class="small mb-0">良い例（この調子で）</label>
+            <textarea name="ai_good_examples" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：きょうはバランスボールに座る練習をしました。最後まで座り続けられ、うれしそうでした。">{{ facility.ai_good_examples }}</textarea></div>
+          <div class="col-md-6"><label class="small mb-0">悪い例（このようには書かない）</label>
+            <textarea name="ai_bad_examples" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：座位保持が困難で、指示に従えなかった。">{{ facility.ai_bad_examples }}</textarea></div>
+        </div>
+      </div>
       <div class="mt-3" id="journal-questions">
         <input type="hidden" name="question_form" value="1">
         <div class="small fw-semibold mb-1"><i class="bi bi-ui-checks me-1"></i>日誌の質問（共通の質問・個別の質問）</div>

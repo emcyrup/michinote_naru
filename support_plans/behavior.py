@@ -154,14 +154,15 @@ def context_text(child, others):
     return '\n'.join(lines) or '（前提はまだありません）'
 
 
-def compose(field, memo, current, context):
+def compose(field, memo, current, context, facility=None):
     """1 つの欄を整える。返り値（文, エラーの JsonResponse）"""
     from ai_assist.quick import ask_ai
     kind = kind_of(field)
     content = (f'{context}\n\n【欄の書き方】{HINTS.get(kind, "その欄に載せる文として")}\n'
                + (f'【いまの欄の文】\n{current}\n' if current and current != memo else '')
                + f'【メモ】\n{memo}')
-    raw, error = ask_ai(COMPOSE_PROMPT, content, 1200)
+    from ai_assist import style as ai_style
+    raw, error = ask_ai(COMPOSE_PROMPT + ai_style.rules_text(facility), content, 1200)
     if error is not None:
         return '', error
     text = clean_ai_text(raw)
