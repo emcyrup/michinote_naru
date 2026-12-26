@@ -299,7 +299,8 @@ class OrganizeView(LoginRequiredMixin, View):
             return JsonResponse({'error': '話した内容が空です。先に音声入力か文字で入れてください。'}, status=400)
         title = (request.POST.get('title') or '').strip()[:100]
         head = f'【件名】{title}\n' if title else ''
-        raw, error = ask_ai(ORGANIZE_PROMPT, f'{head}【話した内容】\n{text[:TEXT_MAX]}', 8000)
+        from ai_assist import style as ai_style
+        raw, error = ask_ai(ORGANIZE_PROMPT + ai_style.rules_text(request.user.facility), f'{head}【話した内容】\n{text[:TEXT_MAX]}', 8000)
         if error:
             return error
         result = tidy_sections(raw)[:SUMMARY_MAX]

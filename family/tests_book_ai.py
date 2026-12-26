@@ -79,12 +79,14 @@ class StyleRulesTests(Base):
         from ai_assist import style
         self.assertEqual(style.rules_text(self.f), '')
         self.assertEqual(style.rules_text(None), '')
+        self.f.ai_tone_instruction = 'です・ます調で書いてください'
+        self.f.ai_extra_instruction = '専門用語を避けてください'
         self.f.ai_style_rules = '前向きに書く'
         self.f.ai_forbidden_words = '問題行動→気になる行動\nパニック'
         self.f.ai_good_examples = 'きょうは最後まで座れました。'
         self.f.ai_bad_examples = '指示に従えなかった。'
         text = style.rules_text(self.f)
-        for part in ('書き方の決まり', '- 前向きに書く', '- 問題行動→気になる行動', '良い例', '悪い例'):
+        for part in ('【文章スタイル指定', '文章のトーン・文体：です・ます調で書いてください', '専門用語を避けてください', '書き方の決まり', '- 前向きに書く', '- 問題行動→気になる行動', '良い例', '悪い例'):
             self.assertIn(part, text)
         self.assertEqual(style.forbidden_found(self.f, '問題行動とパニックが無かった'), ['問題行動', 'パニック'])
         self.assertEqual(style.forbidden_found(self.f, '楽しく過ごした'), [])
@@ -94,19 +96,24 @@ class StyleRulesTests(Base):
         sc = self.client_class()
         sc.force_login(self.staff)
         url = reverse('facilities:settings')
-        self.assertContains(sc.get(url), 'name="ai_style_rules"')
+        html = sc.get(url).content.decode()
+        for part in ('AI 文章スタイル設定', 'name="ai_tone_instruction"', 'name="ai_extra_instruction"', 'name="ai_forbidden_words"', 'name="ai_style_rules"'):
+            self.assertIn(part, html)
         sc.post(reverse('facilities:feature_settings'), {'style_form': '1', 'home_icons': 'on', 'use_family_page': 'on',
                       'journal_sections': ['observation'], 'ai_style_rules': '短い文で書く\r\nやさしい言葉で', 'ai_forbidden_words': 'できなかった',
+                      'ai_tone_instruction': '体言止めで書いてください', 'ai_extra_instruction': '強みを前向きに',
                       'ai_good_examples': '', 'ai_bad_examples': ''})
         self.f.refresh_from_db()
         self.assertEqual(self.f.ai_style_rules, '短い文で書く\nやさしい言葉で')
         self.taro.refresh_from_db()
         with mock.patch('ai_assist.quick.ask_ai', return_value=('{名前}は楽しみました。', None)) as ask:
             book_ai.write(self.taro, memo='公園')
+        self.assertEqual((self.f.ai_tone_instruction, self.f.ai_extra_instruction), ('体言止めで書いてください', '強みを前向きに'))
         self.assertIn('- 短い文で書く', ask.call_args[0][0])
+        self.assertIn('文章のトーン・文体：体言止めで書いてください', ask.call_args[0][0])
         self.assertIn('- できなかった', ask.call_args[0][0])
         # 決まりが空なら、指示はいままでどおり
-        self.f.ai_style_rules = self.f.ai_forbidden_words = ''
+        self.f.ai_style_rules = self.f.ai_forbidden_words = self.f.ai_tone_instruction = self.f.ai_extra_instruction = ''
         self.f.save()
         self.taro.refresh_from_db()
         with mock.patch('ai_assist.quick.ask_ai', return_value=('{名前}は楽しみました。', None)) as ask:
