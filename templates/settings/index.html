@@ -508,13 +508,21 @@
       </div>
       <div class="mt-3" id="ai-style">
         <input type="hidden" name="style_form" value="1">
-        <div class="small fw-semibold mb-1"><i class="bi bi-pencil-square me-1"></i>文章の決まり（AI が文を作るときに守らせる）</div>
-        <p class="form-text mt-0">連絡帳の文・日誌の一括生成と「整える」・支援計画シートの「文にする」の AI に、毎回伝えます。空ならいままでどおり。保存の前に知らせる「言葉づかいの辞書」とは別です。</p>
+        <div class="small fw-semibold mb-1"><i class="bi bi-pencil-square me-1"></i>AI 文章スタイル設定（AI が文を作るときに守らせる）</div>
+        <p class="form-text mt-0">連絡帳の文・日誌の一括生成と「整える」・個別支援計画の下書き（アセスメント・計画・モニタリング）・支援計画シートの「文にする」・議事録の整理の AI に、毎回伝えます。空の欄は何も足しません（いままでどおり）。保存の前に知らせる「言葉づかいの辞書」とは別です。</p>
+        <div class="row g-2 mb-2">
+          <div class="col-md-6"><label class="small mb-0" for="ai_tone_instruction">文章のトーン・文体</label>
+            <input type="text" id="ai_tone_instruction" name="ai_tone_instruction" class="form-control form-control-sm" maxlength="200" value="{{ facility.ai_tone_instruction }}" {% if not is_admin %}disabled{% endif %} placeholder="例：です・ます調で書いてください"></div>
+          <div class="col-md-6"><label class="small mb-0">その他の記録文章への指示</label>
+            <textarea name="ai_extra_instruction" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：専門用語を避けてください&#10;例：子どもの強みや良い面を前向きに表現してください">{{ facility.ai_extra_instruction }}</textarea></div>
+          <div class="col-12"><label class="small mb-0">禁止語句（1 行に 1 語。「言葉→言いかえ」も可）</label>
+            <textarea name="ai_forbidden_words" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：トロい&#10;例：問題行動→気になる行動">{{ facility.ai_forbidden_words }}</textarea>
+            <div class="form-text">ここに入れた語句は、AI が使わないようにします。</div></div>
+        </div>
+        <div class="small fw-semibold mb-1 mt-3">もっと細かく決める（任意）</div>
         <div class="row g-2 mb-3">
-          <div class="col-md-6"><label class="small mb-0">書き方のルール（1 行に 1 つ）</label>
+          <div class="col-12"><label class="small mb-0">書き方のルール（1 行に 1 つ）</label>
             <textarea name="ai_style_rules" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：保護者向けは前向きな言い方にする&#10;例：専門用語は使わず、分かる言葉にする">{{ facility.ai_style_rules }}</textarea></div>
-          <div class="col-md-6"><label class="small mb-0">使わない言葉（1 行に 1 つ。「言葉→言いかえ」も可）</label>
-            <textarea name="ai_forbidden_words" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：問題行動→気になる行動&#10;例：できなかった">{{ facility.ai_forbidden_words }}</textarea></div>
           <div class="col-md-6"><label class="small mb-0">良い例（この調子で）</label>
             <textarea name="ai_good_examples" class="form-control form-control-sm" rows="3" maxlength="1500" {% if not is_admin %}disabled{% endif %} placeholder="例：きょうはバランスボールに座る練習をしました。最後まで座り続けられ、うれしそうでした。">{{ facility.ai_good_examples }}</textarea></div>
           <div class="col-md-6"><label class="small mb-0">悪い例（このようには書かない）</label>

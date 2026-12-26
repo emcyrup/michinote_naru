@@ -4,6 +4,7 @@
 - 期間の日誌から原案（方針・目標）の下書きと根拠記録のひもづけ
 - 目標に関連する記録の検索（根拠の候補）
 """
+from ai_assist import style as ai_style
 import json
 import logging
 import math
@@ -125,7 +126,7 @@ def assessment_draft(plan, months=6):
         return None, 0
     user = material.prompt_blocks(m, start, end)
     res = _client().messages.create(model=settings.AI_TEXT_MODEL, max_tokens=3000, **effort_kwargs(settings.AI_TEXT_MODEL, 'medium'),
-                                    system=ASSESSMENT_PROMPT, messages=[{'role': 'user', 'content': user}])
+                                    system=ASSESSMENT_PROMPT + ai_style.rules_text(plan.facility), messages=[{'role': 'user', 'content': user}])
     data = _parse_json(res)
     out = {k: clean_ai_text(data.get(k, '')) for k in ('condition', 'environment', 'wishes')}
     out['sources'] = m['sources']
@@ -168,7 +169,7 @@ def plan_draft(plan, start, end):
     user = (f'【アセスメント（個別支援計画のステップ1）】\n心身の状況: {a.condition}\n置かれている環境: {a.environment}\n希望する生活: {a.wishes}\n\n'
             + material.prompt_blocks(m, start, end))
     res = _client().messages.create(model=settings.AI_TEXT_MODEL, max_tokens=4000, **effort_kwargs(settings.AI_TEXT_MODEL, 'medium'),
-                                    system=DRAFT_PROMPT, messages=[{'role': 'user', 'content': user}])
+                                    system=DRAFT_PROMPT + ai_style.rules_text(plan.facility), messages=[{'role': 'user', 'content': user}])
     data = _parse_json(res)
 
     if not d.policy.strip() and data.get('policy'):
@@ -253,7 +254,7 @@ def monitoring_draft(plan, start, end):
             f'総合的な支援の方針：{d.policy}\n【目標】\n' + '\n'.join(goals) + prev_text + '\n\n'
             + material.prompt_blocks({**m, 'ledger': '', 'documents': ''}, start, end))
     res = _client().messages.create(model=settings.AI_TEXT_MODEL, max_tokens=3500, **effort_kwargs(settings.AI_TEXT_MODEL, 'medium'),
-                                    system=MONITORING_PROMPT, messages=[{'role': 'user', 'content': user}])
+                                    system=MONITORING_PROMPT + ai_style.rules_text(plan.facility), messages=[{'role': 'user', 'content': user}])
     data = _parse_json(res)
     achievement = data.get('achievement') if data.get('achievement') in ('achieved', 'progressing', 'partial', 'not_yet') else 'progressing'
     per_goal = []
@@ -294,7 +295,7 @@ def compose_cells(plan, items, context):
         content = (f'{context}\n\n【欄】{item["label"]}\n【書き方のヒント】{item.get("hint") or "計画書の文として"}\n'
                    + (f'【いまの欄の文】\n{item["current"]}\n' if item.get('current') else '')
                    + f'【メモ】\n{item["memo"]}')
-        raw, error = ask_ai(COMPOSE_PROMPT, content, 1200)
+        raw, error = ask_ai(COMPOSE_PROMPT + ai_style.rules_text(plan.facility), content, 1200)
         out.append({'field': item['field'], 'result': clean_ai_text(raw) if raw else '',
                     'error': '' if raw else 'AI が使えませんでした'})
     return out

@@ -188,6 +188,11 @@ class Facility(models.Model):
     # 音声入力（サーバーの Whisper）に渡す「よく使う言葉」。職員や利用者の名前・活動名は自動で足すので、それ以外の専門用語など
     speech_words = models.TextField(blank=True, verbose_name='音声入力でよく使う言葉')
     # 文章の決まり（ai_assist/style.py）：AI が文を作るときに守らせる。空ならいままでどおり
+    # AI 文章スタイル設定（もとの「みちノート」の施設設定と同じ項目）：文体と、そのほかの指示
+    ai_tone_instruction = models.CharField(max_length=200, blank=True, verbose_name='文章のトーン・文体',
+                                           help_text='例：「です・ます調で書いてください」「体言止めで書いてください」')
+    ai_extra_instruction = models.TextField(blank=True, verbose_name='その他の記録文章への指示',
+                                            help_text='例：「専門用語を避けてください」「子どもの強みや良い面を前向きに表現してください」')
     ai_style_rules = models.TextField(blank=True, verbose_name='文章の決まり：書き方のルール（1 行に 1 つ）')
     ai_forbidden_words = models.TextField(blank=True, verbose_name='文章の決まり：使わない言葉（1 行に 1 つ。「言葉→言いかえ」も可）')
     ai_good_examples = models.TextField(blank=True, verbose_name='文章の決まり：良い例')
