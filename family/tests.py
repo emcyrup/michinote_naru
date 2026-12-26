@@ -705,7 +705,7 @@ class BookTests(Base):
 
 
 class TopbarTests(Base):
-    """画面の上：ホームがアイコンの並びの事業所では、左上が「ホームへ戻る」、メニュー（三）は右端（2026-11-22 成の要望）"""
+    """画面の上：ホームがアイコンの並びの事業所では、左上にメニュー（三）、その右に「ホームへ戻る」（2026-12-28 成の要望）"""
 
     def setUp(self):
         super().setUp()
@@ -716,17 +716,18 @@ class TopbarTests(Base):
         bar = html[html.index('<div class="topbar'):]
         return bar[:bar.index('<div class="page-content">')] if '<div class="page-content">' in bar else bar[:3000]
 
-    def test_back_to_home_on_the_left_and_menu_on_the_right(self):
+    def test_menu_and_back_to_home_on_the_left(self):
         bar = self.bar(reverse('family:staff_book'))
-        self.assertIn('id="topbarHome"', bar)
         self.assertIn(f'href="{reverse("facilities:home_icons")}"', bar)
         self.assertEqual(bar.count('id="sidebarToggle"'), 1)
-        self.assertLess(bar.index('id="topbarHome"'), bar.index('topbar-title'))          # 戻る → 題名 → メモ → メニュー の順
-        self.assertLess(bar.index('btn-memo'), bar.index('id="sidebarToggle"'))
-        # ホームの画面には「戻る」は出さない（メニューは右端のまま）
+        # メニュー → 戻る → 題名 → メモ の順
+        self.assertLess(bar.index('id="sidebarToggle"'), bar.index('id="topbarHome"'))
+        self.assertLess(bar.index('id="topbarHome"'), bar.index('topbar-title'))
+        self.assertLess(bar.index('topbar-title'), bar.index('btn-memo'))
+        # ホームの画面には「戻る」は出さない（メニューは左）
         home = self.bar(reverse('facilities:home_icons'))
         self.assertNotIn('id="topbarHome"', home)
-        self.assertLess(home.index('btn-memo'), home.index('id="sidebarToggle"'))
+        self.assertLess(home.index('id="sidebarToggle"'), home.index('topbar-title'))
 
     def test_other_facilities_keep_the_menu_on_the_left(self):
         self.f.home_icons = False

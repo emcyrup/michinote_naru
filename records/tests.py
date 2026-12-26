@@ -213,6 +213,35 @@ class ViewpointTests(TestCase):
         self.b = Beneficiary.objects.create(facility=self.facility, last_name='山田', first_name='太郎',
                                             date_of_birth=date(2016, 4, 1))
 
+    def test_free_time_and_activity_time_in_one_journal(self):
+        """自由時間と活動時間に分けて書く：同じ日の 2 つ目は、はじめの日誌に見出しを付けて足す"""
+        from records.models import DailyRecord
+        from records import parts
+        self.facility.home_icons = True
+        self.facility.save()
+        url = reverse('records:create', args=[self.b.pk])
+        self.assertContains(self.client.get(reverse('records:list', args=[self.b.pk])), 'どの時間の記録ですか')
+        self.client.post(url, {'date': '2026-12-01', 'version': '', 'part': '自由時間', 'activity_name': 'ブロック',
+                               'observation_text': '友だちと積んで遊んだ。', 'domain_social': 'on', 'status': 'draft'})
+        self.client.post(url, {'date': '2026-12-01', 'version': '', 'part': '活動時間', 'activity_name': 'クッキー作り',
+                               'observation_text': '生地を丸めた。', 'support_text': '手順を絵で示した。',
+                               'activity_viewpoints': json.dumps([{'text': '順番を待てるか', 'answer': 'yes'}]),
+                               'domain_health_life': 'on', 'status': 'confirmed'}, follow=True)
+        rec = DailyRecord.objects.get(beneficiary=self.b)                       # 1 件のまま
+        self.assertEqual(rec.observation_text, '【自由時間】\n友だちと積んで遊んだ。\n\n【活動時間】\n生地を丸めた。')
+        self.assertEqual(rec.support_text, '【活動時間】\n手順を絵で示した。')
+        self.assertEqual((rec.activity_name, rec.status), ('ブロック／クッキー作り', 'confirmed'))
+        self.assertEqual(rec.activity_viewpoints, [{'text': '順番を待てるか', 'answer': 'yes'}])
+        self.assertTrue(rec.domain_social and rec.domain_health_life)
+        # 同じ時間をもう一度：そこだけ置きかえ
+        self.client.post(url, {'date': '2026-12-01', 'version': '', 'part': '自由時間', 'observation_text': '絵本を読んだ。', 'status': 'confirmed'})
+        rec.refresh_from_db()
+        self.assertEqual(rec.observation_text, '【自由時間】\n絵本を読んだ。\n\n【活動時間】\n生地を丸めた。')
+        # 分けないときは、いままでどおり（同じ日の 2 つ目は止める）
+        res = self.client.post(url, {'date': '2026-12-01', 'version': '', 'observation_text': 'x', 'status': 'draft'}, follow=True)
+        self.assertContains(res, 'の日誌はすでにあります')
+        self.assertEqual(parts.put('前の文', '活動時間', ''), '前の文')
+
     def test_clean_viewpoints(self):
         from records.models import DailyRecord
         raw = json.dumps([{'text': '順番を待てるか', 'answer': 'yes'}, {'text': '', 'answer': 'no'},
