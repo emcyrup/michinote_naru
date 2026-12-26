@@ -45,6 +45,24 @@ def masters(facility):
             'drivers': list(Driver.objects.filter(facility=facility, is_active=True))}
 
 
+def default_stop(child, direction, weekday=None, profile=None):
+    """
+    便に足すときに最初に入れる時刻と場所（2026-12 成：学校の下校時刻・住所とつなぐ）。
+      時刻：その子の送迎の設定の時刻。無ければ、迎えは学校の下校時刻（その曜日の設定 → 既定）
+      場所：その子の送迎の設定の場所。無ければ、迎えは学校の名前、送りは「自宅」（住所があるとき）
+    """
+    t = profile.time(direction) if profile else None
+    place = profile.place(direction) if profile else ''
+    school = child.school if child.school_id else None
+    if direction == DIRECTION_PICKUP and school:
+        if t is None:
+            t = (getattr(school, school.WEEKDAY_FIELDS[weekday]) if weekday is not None and weekday < 5 else None) or school.dismissal_time
+        place = place or school.name
+    elif direction == DIRECTION_DROPOFF and not place and child.address:
+        place = '自宅'
+    return t, (place or '')[:100]
+
+
 def rider_rows(facility, direction, stops=None, weekday=None, day=None):
     """
     便に乗る子を選ぶ表の行。在籍中の子の全員（その曜日が契約曜日の子・その日に来る子を上に）。
@@ -56,14 +74,16 @@ def rider_rows(facility, direction, stops=None, weekday=None, day=None):
     if day is not None:
         visits = {v.beneficiary_id: v for v in ScheduledVisit.objects.filter(facility=facility, date=day)}
     rows = []
-    for b in children(facility):
+    wd = day.weekday() if day is not None else weekday
+    for b in children(facility).select_related('school'):
         s, p, v = stops.get(b.pk), profiles.get(b.pk), visits.get(b.pk)
+        d_time, d_place = default_stop(b, direction, wd, p)
         regular = bool(weekday is not None and weekday < 6 and getattr(b, WEEKDAY_FIELDS[weekday], False))
         coming = bool(v and v.status != ScheduledVisit.STATUS_ABSENT)
         rows.append({
             'beneficiary': b, 'on': s is not None, 'time': s.time if s else None, 'place': s.place if s else '',
             'no': (s.order + 1) if s else '',
-            'default_time': p.time(direction) if p else None, 'default_place': p.place(direction) if p else '',
+            'default_time': d_time, 'default_place': d_place,
             'regular': regular, 'coming': coming, 'absent': bool(v and not coming), 'has_visit': v is not None,
         })
     rows.sort(key=lambda r: (not r['on'], r['no'] or 0, not (r['coming'] or r['regular'])))
@@ -352,9 +372,8 @@ def add_to_route(facility, route, child, position=None):
         return False
     stops = list(route.stops.all())
     profile = TransportProfile.objects.filter(beneficiary=child).first()
-    new = DayRouteStop(route=route, beneficiary=child, time=profile.time(route.direction) if profile else None,
-                       place=(profile.place(route.direction) if profile else '')[:100],
-                       usual_time=profile.time(route.direction) if profile else None)
+    t, place = default_stop(child, route.direction, route.date.weekday(), profile)
+    new = DayRouteStop(route=route, beneficiary=child, time=t, place=place, usual_time=t)
     at = len(stops) if not position or position < 1 else min(position - 1, len(stops))
     stops.insert(at, new)
     for i, s in enumerate(stops):
@@ -390,3 +409,37 @@ def save_record(route, post, staff):
             s.actual_time = t
             s.save(update_fields=['actual_time'])
     return route
+
+
+def record_month(facility, year, month):
+    """
+    送迎実績管理表（その月）：送迎記録に入れた時刻を、日・便ごとに並べる。
+    戻り値：{'days': [{'date', 'routes': [便…]}], 'trips': 便の数, 'riders': 乗った人数（のべ）, 'unchecked': 車内の確認が無い便の数}
+    """
+    first = datetime.date(year, month, 1)
+    last = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    routes_ = DayRoute.objects.filter(facility=facility, date__range=(first, last)).select_related('vehicle', 'driver', 'checked_by') \
+        .prefetch_related('stops__beneficiary').order_by('date', 'direction', 'order', 'pk')
+    absent = set(ScheduledVisit.objects.filter(facility=facility, date__range=(first, last), status=ScheduledVisit.STATUS_ABSENT)
+                 .values_list('date', 'beneficiary_id'))
+    days, trips, riders, unchecked = {}, 0, 0, 0
+    for r in routes_:
+        stops = [s for s in r.stops.all() if (r.date, s.beneficiary_id) not in absent]
+        if not stops:
+            continue
+        r.stop_list = stops
+        r.direction_label = direction_label(r.direction)
+        r.recorded = bool(r.actual_depart or r.actual_return or any(s.actual_time for s in stops))
+        r.minutes = None
+        if r.actual_depart and r.actual_return and r.actual_return >= r.actual_depart:
+            r.minutes = (r.actual_return.hour * 60 + r.actual_return.minute) - (r.actual_depart.hour * 60 + r.actual_depart.minute)
+        days.setdefault(r.date, []).append(r)
+        trips += 1
+        riders += len(stops)
+        unchecked += 0 if r.checked_at else 1
+    # 迎え → 送りの順（DIRECTIONS の順）
+    rank = {d: i for i, (d, _) in enumerate(DIRECTIONS)}
+    for rs in days.values():
+        rs.sort(key=lambda r: (rank.get(r.direction, 9), r.order, r.pk))
+    return {'days': [{'date': d, 'weekday': WEEK_JP[d.weekday()], 'routes': rs} for d, rs in sorted(days.items())],
+            'trips': trips, 'riders': riders, 'unchecked': unchecked, 'first': first, 'last': last}

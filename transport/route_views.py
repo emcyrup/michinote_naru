@@ -219,3 +219,16 @@ class DayRoutePrintView(TransportEnabledMixin, View):
         board = routes.day_board(request.user.facility, day)
         return render(request, 'transport/routes_print.html', {**board, 'day': day, 'weekday': routes.WEEK_JP[day.weekday()],
                                                                'facility': request.user.facility, 'blank': range(2)})
+
+
+class RecordMonthView(TransportEnabledMixin, View):
+    """送迎実績管理表（その月）：送迎記録の時刻を日・便ごとに並べる。?print=1 で印刷の形"""
+
+    def get(self, request):
+        year, month = _ym(request.GET.get('ym'))
+        data = routes.record_month(request.user.facility, year, month)
+        prev = (data['first'] - datetime.timedelta(days=1))
+        nxt = (data['last'] + datetime.timedelta(days=1))
+        ctx = {**data, 'year': year, 'month': month, 'ym': f'{year}-{month:02d}', 'facility': request.user.facility,
+               'prev_ym': f'{prev.year}-{prev.month:02d}', 'next_ym': f'{nxt.year}-{nxt.month:02d}'}
+        return render(request, 'transport/record_month_print.html' if request.GET.get('print') else 'transport/record_month.html', ctx)

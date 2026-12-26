@@ -13,6 +13,7 @@ urlpatterns = [
     path('routes/new/', route_views.DayRouteEditView.as_view(), name='route_new'),
     path('routes/<int:pk>/', route_views.DayRouteEditView.as_view(), name='route_edit'),
     path('routes/<int:pk>/record/', route_views.DayRouteRecordView.as_view(), name='route_record'),
+    path('routes/records/', route_views.RecordMonthView.as_view(), name='record_month'),
     path('routes/print/', route_views.DayRoutePrintView.as_view(), name='routes_print'),
     path('patterns/', route_views.PatternBoardView.as_view(), name='route_patterns'),
     path('patterns/new/', route_views.PatternEditView.as_view(), name='route_pattern_new'),

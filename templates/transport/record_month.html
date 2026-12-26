@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}送迎実績管理表 {{ year }}年{{ month }}月 — {{ app_label|default:'業務支援' }}{% endblock %}
+{% block page_title %}送迎実績管理表{% endblock %}
+{% block extra_css %}{% include 'includes/day_style.html' %}{% include 'transport/_route_style.html' %}
+<style>
+  .rm-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 8px 10px; margin-bottom: 10px; }
+  .rm-nav b { font-size: 1.15rem; }
+  .rm-sum { font-size: .9rem; color: #555; margin-bottom: 10px; }
+  .rm-day { font-weight: 700; margin: 14px 2px 6px; }
+  .rm-none { color: #a15c00; font-size: .8rem; font-weight: 700; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="daywrap">
+  <div class="mb-2"><a href="{% url 'transport:routes' %}" class="small"><i class="bi bi-chevron-left"></i> 送迎・配車へ</a></div>
+  <div class="rm-nav">
+    <a href="?ym={{ prev_ym }}" class="btn btn-light" aria-label="前の月"><i class="bi bi-chevron-left"></i></a>
+    <b>{{ year }}年{{ month }}月</b>
+    <a href="?ym={{ next_ym }}" class="btn btn-light" aria-label="次の月"><i class="bi bi-chevron-right"></i></a>
+  </div>
+  <div class="rt-tools">
+    <span class="rm-sum mb-0">便 {{ trips }} 本・のべ {{ riders }} 人{% if unchecked %}・<span class="rm-none">車内の確認が無い便 {{ unchecked }} 本</span>{% endif %}</span>
+    {% if days %}<a href="?ym={{ ym }}&print=1" target="_blank" class="btn btn-outline-secondary ms-auto"><i class="bi bi-printer"></i> 印刷</a>{% endif %}
+  </div>
+  <p class="small text-muted">便ごとの「送迎記録」に入れた時刻が、そのままここに並びます。直すときは、便を押して送迎記録を開きます。欠席の子は載せません。</p>
+
+  {% for d in days %}
+  <div class="rm-day">{{ d.date|date:'n月j日' }}（{{ d.weekday }}）</div>
+  {% for r in d.routes %}
+  <a href="{% url 'transport:route_record' r.pk %}" class="rt-card d-block text-decoration-none text-reset">
+    <div class="rt-top">
+      <span class="rt-name">{{ r.direction_label }}　{{ r.name }}</span>
+      <span class="rt-meta">
+        <span><i class="bi bi-truck"></i> {{ r.vehicle.name|default:'車両が未定' }}</span>
+        <span><i class="bi bi-person"></i> {{ r.driver.name|default:'運転手が未定' }}</span>
+        {% if r.attendant %}<span><i class="bi bi-person-plus"></i> 添乗 {{ r.attendant }}</span>{% endif %}
+      </span>
+    </div>
+    <div class="rt-rec">{% if r.recorded %}{{ r.actual_depart|time:'H:i'|default:'—' }} 発 → {{ r.actual_return|time:'H:i'|default:'—' }} 戻り{% if r.minutes != None %}（{{ r.minutes }} 分）{% endif %}{% else %}<span class="rm-none">送迎記録がまだです</span>{% endif %}
+      {% if r.checked_at %}　<i class="bi bi-check-circle-fill"></i> 車内確認{% elif r.recorded %}　<span class="rm-none">車内の確認なし</span>{% endif %}</div>
+    <ul class="rt-stops">
+      {% for s in r.stop_list %}
+      <li><span class="no">{{ forloop.counter }}</span><span class="t">{{ s.actual_time|time:'H:i'|default:'—' }}</span>
+        <span class="n">{{ s.beneficiary.full_name }} <small class="text-muted">さん</small>{% if s.place %} <span class="pl">{{ s.place }}</span>{% endif %}</span>
+        {% if s.time %}<span class="pl">予定 {{ s.time|time:'H:i' }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </a>
+  {% endfor %}
+  {% empty %}
+  <div class="rt-empty">この月の便は、まだありません。</div>
+  {% endfor %}
+</div>
+{% endblock %}
