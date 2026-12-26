@@ -9,6 +9,8 @@
   <div class="rt-tools">
     <a href="{% url 'transport:route_patterns' %}?wd={{ weekday_index }}" class="btn btn-outline-primary"><i class="bi bi-calendar-week"></i> 曜日のパターン</a>
     <a href="{% url 'transport:vehicles' %}" class="btn btn-outline-secondary"><i class="bi bi-truck"></i> 車両・運転手</a>
+    <a href="{% url 'beneficiaries:schools' %}" class="btn btn-outline-secondary"><i class="bi bi-building"></i> 学校・下校時刻</a>
+    <a href="{% url 'transport:record_month' %}?ym={{ day|date:'Y-m' }}" class="btn btn-outline-secondary"><i class="bi bi-table"></i> 送迎実績管理表</a>
     {% if has_routes %}<a href="{% url 'transport:routes_print' %}?date={{ day|date:'Y-m-d' }}" target="_blank" class="btn btn-outline-secondary ms-auto"><i class="bi bi-printer"></i> 送迎表を印刷</a>{% endif %}
   </div>
 

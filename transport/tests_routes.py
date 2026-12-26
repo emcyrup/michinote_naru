@@ -332,3 +332,65 @@ class RouteTrialTests(TestCase):
         c = self.client_class()
         c.force_login(yoso)
         self.assertEqual(c.get(url).status_code, 404)
+
+
+class RouteRecordTableTests(TestCase):
+    """送迎実績管理表（月）と、学校の下校時刻・住所から入る最初の時刻と場所。データは架空"""
+
+    def setUp(self):
+        from beneficiaries.models import School
+        self.f = Facility.objects.create(name='見本の事業所', home_icons=True, address='見本市見本町 1-1')
+        self.staff = StaffAccount.objects.create_user('rm_admin', password='pw12345678', facility=self.f, role=StaffAccount.ROLE_ADMIN)
+        self.client.force_login(self.staff)
+        self.school = School.objects.create(facility=self.f, name='見本小', address='見本市学校町 2-2', dismissal_time=T(15, 0), dismissal_wed=T(13, 30))
+        kw = dict(facility=self.f, date_of_birth=D(2016, 4, 1))
+        self.a = Beneficiary.objects.create(last_name='架空', first_name='あい', last_name_kana='かくう', first_name_kana='あい',
+                                            school=self.school, address='見本市自宅町 3-3', **kw)
+        self.b = Beneficiary.objects.create(last_name='見本', first_name='かな', last_name_kana='みほん', first_name_kana='かな', **kw)
+        self.car = Vehicle.objects.create(facility=self.f, name='ワゴン', capacity=5)
+        self.tue, self.wed = D(2026, 12, 1), D(2026, 12, 2)
+
+    def test_default_time_and_place_from_school(self):
+        self.assertEqual(routes.default_stop(self.a, 'pickup', 1), (T(15, 0), '見本小'))         # 火曜：既定の下校時刻
+        self.assertEqual(routes.default_stop(self.a, 'pickup', 2), (T(13, 30), '見本小'))        # 水曜：その曜日の下校時刻
+        self.assertEqual(routes.default_stop(self.a, 'dropoff', 2), (None, '自宅'))
+        self.assertEqual(routes.default_stop(self.b, 'pickup', 2), (None, ''))                   # 学校も住所も無い子
+        # その子の送迎の設定があれば、そちらを使う
+        p = TransportProfile.objects.create(beneficiary=self.a, pickup=True, pickup_time=T(14, 45), pickup_place='正門')
+        self.assertEqual(routes.default_stop(self.a, 'pickup', 2, p), (T(14, 45), '正門'))
+        p.delete()
+        # 便を作る画面：チェックを付けると入る値
+        html = self.client.get(reverse('transport:route_new') + f'?date={self.wed.isoformat()}&direction=pickup').content.decode()
+        self.assertIn('data-time="13:30" data-place="見本小"', html)
+        # 当日に足すと、下校時刻と学校名が入る
+        ScheduledVisit.objects.create(facility=self.f, beneficiary=self.a, date=self.wed, has_pickup=True)
+        r = DayRoute.objects.create(facility=self.f, date=self.wed, direction='pickup', name='1便')
+        routes.add_to_route(self.f, r, self.a)
+        s = r.stops.get()
+        self.assertEqual((s.time, s.place), (T(13, 30), '見本小'))
+        self.assertContains(self.client.get(reverse('transport:routes') + f'?date={self.wed.isoformat()}'), '学校・下校時刻')
+
+    def test_record_month_table(self):
+        url = reverse('transport:record_month') + '?ym=2026-12'
+        self.assertContains(self.client.get(url), 'この月の便は、まだありません。')
+        for child in (self.a, self.b):
+            ScheduledVisit.objects.create(facility=self.f, beneficiary=child, date=self.tue)
+        ScheduledVisit.objects.filter(beneficiary=self.b).update(status='absent')
+        r = DayRoute.objects.create(facility=self.f, date=self.tue, direction='pickup', name='1便', vehicle=self.car, attendant='見本 花子',
+                                    actual_depart=T(14, 5), actual_return=T(15, 40))
+        DayRouteStop.objects.create(route=r, beneficiary=self.a, time=T(15, 0), place='見本小', actual_time=T(15, 2), order=0)
+        DayRouteStop.objects.create(route=r, beneficiary=self.b, order=1)
+        d = DayRoute.objects.create(facility=self.f, date=self.tue, direction='dropoff', name='送り1便')
+        DayRouteStop.objects.create(route=d, beneficiary=self.a, order=0)
+        DayRoute.objects.create(facility=self.f, date=D(2026, 11, 30), direction='pickup', name='先月の便')
+        data = routes.record_month(self.f, 2026, 12)
+        self.assertEqual((data['trips'], data['riders'], data['unchecked']), (2, 2, 2))
+        self.assertEqual(data['days'][0]['routes'][0].minutes, 95)
+        html = self.client.get(url).content.decode()
+        for part in ('12月1日（火）', '迎え　1便', '14:05 発 → 15:40 戻り', '（95 分）', '架空 あい', '15:02', '送迎記録がまだです', '添乗 見本 花子'):
+            self.assertIn(part, html)
+        self.assertNotIn('見本 かな', html)                    # 欠席の子は載せない
+        self.assertNotIn('先月の便', html)
+        html = self.client.get(url + '&print=1').content.decode()
+        for part in ('送迎実績管理表', '12/1（火）', '架空 あい（見本小） 15:02', '14:05', '15:40'):
+            self.assertIn(part, html)

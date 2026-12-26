@@ -254,6 +254,8 @@ class FeatureSettingsView(LoginRequiredMixin, View):
         if 'style_form' in request.POST:
             for k in ('ai_style_rules', 'ai_forbidden_words', 'ai_good_examples', 'ai_bad_examples'):
                 setattr(facility, k, (request.POST.get(k) or '').replace('\r\n', '\n').strip()[:1500])
+            facility.ai_tone_instruction = (request.POST.get('ai_tone_instruction') or '').strip()[:200]
+            facility.ai_extra_instruction = (request.POST.get('ai_extra_instruction') or '').replace('\r\n', '\n').strip()[:1500]
         # 日誌の質問（共通の質問・個別の質問。records/questions.py）
         if 'question_form' in request.POST:
             from records import questions
@@ -286,7 +288,7 @@ class FeatureSettingsView(LoginRequiredMixin, View):
                                      'use_reservation', 'use_therapy_record', 'therapy_voice_direct', 'knowledge_reflect', 'beneficiary_tools', 'schedule_tools', 'therapy_no_wording', 'therapy_no_cautions', 'plan_no_ai',
                                      'use_transport', 'use_shift', 'use_dev_assessment', 'use_survey', 'use_daily_ops', 'use_consultation', 'use_reports', 'home_icons', 'use_family_page',
                                      'journal_sections', 'form_set', 'layout', 'trial_ai_limit', 'trial_ai_used',
-                                     'ai_style_rules', 'ai_forbidden_words', 'ai_good_examples', 'ai_bad_examples',
+                                     'ai_style_rules', 'ai_forbidden_words', 'ai_good_examples', 'ai_bad_examples', 'ai_tone_instruction', 'ai_extra_instruction',
                                      'speech_words', 'word_rules', 'updated_at'])
         messages.success(request, '使う機能と日誌の項目を保存しました。')
         return redirect('facilities:settings')
