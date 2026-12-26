@@ -302,7 +302,15 @@
           <span>{{ terms.beneficiary }}台帳</span>
         </a>
       </li>
-      {% if features.schedule %}
+      {% if features.home_icons %}
+      {# アイコンのホームの事業所（成）：メニューの「予定」も、ホームの「予定」と同じ画面（行事と利用日のカレンダー）へ #}
+      <li>
+        <a class="sidebar-nav-item {% block nav_family_calendar %}{% endblock %}" href="{% url 'family:staff_calendar' %}">
+          <i class="bi bi-calendar3"></i>
+          <span>予定</span>
+        </a>
+      </li>
+      {% elif features.schedule %}
       <li>
         <a class="sidebar-nav-item {% block nav_schedules %}{% endblock %}"
            href="{% url 'schedules:calendar' %}">
@@ -366,9 +374,9 @@
         </a>
       </li>
       {% endif %}
-      {% if features.home_icons or features.family_page %}
+      {% if features.family_page and not features.home_icons %}
       <li>
-        <a class="sidebar-nav-item {% block nav_family_calendar %}{% endblock %}" href="{% url 'family:staff_calendar' %}">
+        <a class="sidebar-nav-item {% if request.resolver_match.url_name|slice:':14' == 'staff_calendar' %}active{% endif %}" href="{% url 'family:staff_calendar' %}">
           <i class="bi bi-calendar-event"></i>
           <span>行事・利用日申請</span>
         </a>

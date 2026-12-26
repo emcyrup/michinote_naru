@@ -217,8 +217,14 @@ class DayRoutePrintView(TransportEnabledMixin, View):
     def get(self, request):
         day = parse_day(request.GET.get('date'))
         board = routes.day_board(request.user.facility, day)
-        return render(request, 'transport/routes_print.html', {**board, 'day': day, 'weekday': routes.WEEK_JP[day.weekday()],
-                                                               'facility': request.user.facility, 'blank': range(2)})
+        # 成の様式（スタッフ用の送迎表）：左に迎え（行き）を通しで、右に送りを便ごとに
+        pickup = [(r, s) for sec in board['sections'] if sec['direction'] == 'pickup' for r in sec['routes'] for s in r.stop_list]
+        drop = [r for sec in board['sections'] if sec['direction'] == 'dropoff' for r in sec['routes']]
+        for r in drop:
+            r.blank = range(max(0, 4 - len(r.stop_list)))
+        return render(request, 'transport/routes_print.html', {
+            **board, 'day': day, 'weekday': routes.WEEK_JP[day.weekday()], 'facility': request.user.facility,
+            'pickup': pickup, 'pickup_blank': range(len(pickup) + 1, 23), 'drop': drop})
 
 
 class RecordMonthView(TransportEnabledMixin, View):
@@ -226,9 +232,12 @@ class RecordMonthView(TransportEnabledMixin, View):
 
     def get(self, request):
         year, month = _ym(request.GET.get('ym'))
-        data = routes.record_month(request.user.facility, year, month)
+        printing = bool(request.GET.get('print'))
+        data = (routes.record_rows if printing else routes.record_month)(request.user.facility, year, month)
         prev = (data['first'] - datetime.timedelta(days=1))
         nxt = (data['last'] + datetime.timedelta(days=1))
         ctx = {**data, 'year': year, 'month': month, 'ym': f'{year}-{month:02d}', 'facility': request.user.facility,
                'prev_ym': f'{prev.year}-{prev.month:02d}', 'next_ym': f'{nxt.year}-{nxt.month:02d}'}
-        return render(request, 'transport/record_month_print.html' if request.GET.get('print') else 'transport/record_month.html', ctx)
+        if printing:
+            ctx['blank'] = range(max(0, 23 - len(data['rows'])))
+        return render(request, 'transport/record_month_print.html' if printing else 'transport/record_month.html', ctx)
