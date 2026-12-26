@@ -119,3 +119,19 @@ class StyleRulesTests(Base):
         with mock.patch('ai_assist.quick.ask_ai', return_value=('{名前}は楽しみました。', None)) as ask:
             book_ai.write(self.taro, memo='公園')
         self.assertEqual(ask.call_args[0][0], book_ai.BOOK_PROMPT)
+
+
+class MenuYoteiTests(Base):
+    """アイコンのホームの事業所：メニューの「予定」は、ホームの「予定」と同じ画面（行事と利用日のカレンダー）"""
+
+    def test_menu_yotei_matches_home(self):
+        self.f.home_icons = self.f.use_schedule = True
+        self.f.save()
+        sc = self.client_class()
+        sc.force_login(self.staff)
+        html = sc.get(reverse('facilities:home_icons')).content.decode()
+        cal = reverse('family:staff_calendar')
+        self.assertIn(f'class="sidebar-nav-item " href="{cal}"', html)
+        self.assertNotIn(f'href="{reverse("schedules:calendar")}"', html)
+        self.assertNotIn('行事・利用日申請', html)
+        self.assertIn('sidebar-nav-item active" href="' + cal, sc.get(cal).content.decode())

@@ -2,43 +2,54 @@
 <html lang="ja"><head><meta charset="utf-8">
 <title>送迎表 {{ day|date:'Y年n月j日' }}</title>
 <style>
-  @page { size: A4; margin: 12mm; }
-  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 10.5pt; color: #222; margin: 0 auto; max-width: 186mm; padding: 12px; }
-  h1 { font-size: 15pt; margin: 0 0 4px; }
-  h2 { font-size: 13pt; margin: 16px 0 6px; border-bottom: 2px solid #333; padding-bottom: 2px; }
-  .route { margin-bottom: 16px; break-inside: avoid; }
-  .head { font-weight: 700; margin-bottom: 3px; }
-  .head span { font-weight: 400; margin-left: 10px; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { border: 1px solid #555; padding: 5px 6px; font-size: 10.5pt; }
-  th { background: #eee; font-size: 9pt; }
-  td.c, th.c { text-align: center; }
+  @page { size: A4 landscape; margin: 9mm; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 9.5pt; color: #222; margin: 0 auto; padding: 12px; }
+  .top { display: flex; align-items: baseline; gap: 18mm; font-size: 13pt; margin-bottom: 2px; }
+  .top .t { font-size: 15pt; margin-left: auto; margin-right: auto; }
+  .cols { display: flex; gap: 8mm; align-items: flex-start; }
+  .cols > div { flex: 1 1 0; min-width: 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 1px solid #333; padding: 1px 4px; height: 6.4mm; overflow: hidden; font-size: 9pt; }
+  th { background: #ddd; font-weight: 700; }
+  .band { background: #555; color: #fff; font-weight: 700; text-align: center; font-size: 10.5pt; }
+  .band span { font-weight: 400; margin-left: 8mm; }
+  td.n { background: #ddd; text-align: center; width: 6%; }
   .off { color: #888; text-decoration: line-through; }
-  .note { font-size: 9pt; color: #8a3d00; }
-  .foot { font-size: 9.5pt; margin-top: 3px; }
-  .no-print { margin-bottom: 12px; }
-  @media print { .no-print { display: none; } body { padding: 0; } }
+  .no-print { margin-bottom: 10px; }
+  @media print { .no-print { display: none; } body { padding: 0; } th, td.n, .band { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style></head><body>
 <div class="no-print"><button onclick="window.print()">印刷する</button></div>
-<h1>送迎表　{{ day|date:'Y年n月j日' }}（{{ weekday }}）　<small style="font-size:10pt;font-weight:400;">{{ facility.name }}</small></h1>
-{% for sec in sections %}
-<h2>{{ sec.label }}</h2>
-{% for r in sec.routes %}
-<div class="route">
-  <div class="head">{{ r.name }}<span>車両：{{ r.vehicle.name|default:'　　　　' }}</span><span>運転：{{ r.driver.name|default:'　　　　' }}</span><span>添乗：{{ r.attendant|default:'　　　　' }}</span><span>出発：{{ r.depart_time|time:'H:i'|default:'　：　' }}</span></div>
-  <table>
-    <tr><th class="c" style="width:6%;">順</th><th style="width:26%;">名前</th><th>学校・場所</th><th class="c" style="width:12%;">予定</th><th class="c" style="width:14%;">実際の時刻</th></tr>
-    {% for s in r.stop_list %}
-    <tr><td class="c">{{ forloop.counter }}</td><td class="{% if s.no_visit or s.absent %}off{% endif %}">{{ s.beneficiary.full_name }}{% if s.absent %}（欠席）{% elif s.no_visit %}（予定なし）{% endif %}</td>
-      <td>{{ s.place }}{% for t in s.parent_notes %}<div class="note">保護者より：{{ t }}</div>{% endfor %}</td>
-      <td class="c">{{ s.time|time:'H:i' }}</td><td class="c">{{ s.actual_time|time:'H:i' }}</td></tr>
-    {% endfor %}
-    {% for _ in blank %}<tr><td class="c">&nbsp;</td><td></td><td></td><td></td><td></td></tr>{% endfor %}
-  </table>
-  <div class="foot">事業所を出た時刻：{{ r.actual_depart|time:'H:i'|default:'　　：　　' }}　　戻った時刻：{{ r.actual_return|time:'H:i'|default:'　　：　　' }}　　車内・忘れ物の確認：{% if r.checked_at %}☑ {{ r.checked_by|default:'' }}{% else %}□　　確認者（　　　　　　）{% endif %}</div>
+<div class="top"><span>{{ day|date:'n' }} 月　{{ day|date:'j' }} 日　（ {{ weekday }} ）</span><span class="t">送迎表</span><span>{{ facility.name }}</span></div>
+<div class="cols">
+  <div>
+    <table>
+      <colgroup><col style="width:6%"><col style="width:25%"><col style="width:27%"><col style="width:11%"><col style="width:11%"><col style="width:20%"></colgroup>
+      <tr><td colspan="6" class="band">迎え（行き）</td></tr>
+      <tr><th></th><th>お客様名</th><th>行き</th><th>運転</th><th>添乗</th><th>特記事項</th></tr>
+      {% for r, s in pickup %}
+      <tr><td class="n">{{ forloop.counter }}</td><td class="{% if s.no_visit or s.absent %}off{% endif %}">{{ s.beneficiary.full_name }}</td>
+        <td>{{ s.time|time:'H:i' }} {{ s.place }}</td><td>{{ r.driver.name|default:'' }}</td><td>{{ r.attendant }}</td>
+        <td>{% if s.absent %}欠席 {% endif %}{% for t in s.parent_notes %}{{ t }} {% endfor %}{{ r.note }}</td></tr>
+      {% endfor %}
+      {% for n in pickup_blank %}<tr><td class="n">{{ n }}</td><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+    </table>
+  </div>
+  <div>
+    <table>
+      <colgroup><col style="width:6%"><col style="width:28%"><col style="width:25%"><col style="width:20%"><col style="width:21%"></colgroup>
+      {% for r in drop %}
+      <tr><td colspan="5" class="band">{{ r.name }}<span>出発 {{ r.depart_time|time:'H:i'|default:'　：　' }}</span><span>運転…{{ r.driver.name|default:'　　　' }}</span><span>添乗…{{ r.attendant|default:'　　　' }}</span></td></tr>
+      {% if forloop.first %}<tr><th></th><th>お客様名</th><th>帰り</th><th>到着の予定</th><th>特記事項</th></tr>{% endif %}
+      {% for s in r.stop_list %}
+      <tr><td class="n">{{ forloop.counter }}</td><td class="{% if s.no_visit or s.absent %}off{% endif %}">{{ s.beneficiary.full_name }}</td><td>{{ s.place }}</td><td>{{ s.time|time:'H:i' }}</td><td>{% if s.absent %}欠席 {% endif %}{{ r.note }}</td></tr>
+      {% endfor %}
+      {% for _ in r.blank %}<tr><td class="n"></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+      {% empty %}
+      <tr><td colspan="5" class="band">送り<span>運転…　　　</span><span>添乗…　　　</span></td></tr>
+      <tr><th></th><th>お客様名</th><th>帰り</th><th>到着の予定</th><th>特記事項</th></tr>
+      {% for i in '1234567' %}<tr><td class="n">{{ i }}</td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+      {% endfor %}
+    </table>
+  </div>
 </div>
-{% empty %}<p>{{ sec.label }}の便は、ありません。</p>
-{% endfor %}
-{% if sec.unassigned %}<p class="note">どの便にも乗っていない子：{% for b in sec.unassigned %}{{ b.full_name }}{% if not forloop.last %}、{% endif %}{% endfor %}</p>{% endif %}
-{% endfor %}
 </body></html>

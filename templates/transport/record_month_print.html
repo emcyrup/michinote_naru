@@ -1,28 +1,34 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
-<title>送迎実績管理表 {{ year }}年{{ month }}月</title>
+<title>送迎記録実績表 {{ year }}年{{ month }}月</title>
 <style>
   @page { size: A4 landscape; margin: 10mm; }
-  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 9.5pt; color: #222; margin: 0 auto; padding: 12px; }
-  h1 { font-size: 14pt; margin: 0 0 6px; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { border: 1px solid #555; padding: 3px 5px; vertical-align: top; }
-  th { background: #eee; font-size: 8.5pt; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "IPAPGothic", sans-serif; font-size: 9pt; color: #222; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 11pt; font-weight: 400; text-align: center; margin: 0 0 4px; }
+  table { width: 100%; border-collapse: collapse; border: 2px solid #222; table-layout: fixed; }
+  th, td { border: 1px solid #333; padding: 2px 4px; height: 6.2mm; overflow: hidden; }
+  th { font-weight: 400; font-size: 9pt; }
+  th.l { text-align: left; }
   td.c { text-align: center; white-space: nowrap; }
   tr { break-inside: avoid; }
+  thead { display: table-header-group; }
   .no-print { margin-bottom: 10px; }
   @media print { .no-print { display: none; } body { padding: 0; } }
 </style></head><body>
 <div class="no-print"><button onclick="window.print()">印刷する</button></div>
-<h1>送迎実績管理表　{{ year }}年{{ month }}月　<small style="font-size:10pt;font-weight:400;">{{ facility.name }}　便 {{ trips }} 本・のべ {{ riders }} 人</small></h1>
+<h1>送迎記録実績表　{{ year }}年{{ month }}月</h1>
 <table>
-  <tr><th>日付</th><th>迎え／送り</th><th>便</th><th>車両</th><th>運転</th><th>添乗</th><th>出発</th><th>戻り</th><th>利用者（場所・時刻）</th><th>人数</th><th>車内確認</th></tr>
-  {% for d in days %}{% for r in d.routes %}
-  <tr><td class="c">{{ d.date|date:'n/j' }}（{{ d.weekday }}）</td><td class="c">{{ r.direction_label }}</td><td class="c">{{ r.name }}</td>
-    <td>{{ r.vehicle.name|default:'' }}</td><td>{{ r.driver.name|default:'' }}</td><td>{{ r.attendant }}</td>
-    <td class="c">{{ r.actual_depart|time:'H:i' }}</td><td class="c">{{ r.actual_return|time:'H:i' }}</td>
-    <td>{% for s in r.stop_list %}{{ s.beneficiary.full_name }}{% if s.place %}（{{ s.place }}）{% endif %}{% if s.actual_time %} {{ s.actual_time|time:'H:i' }}{% endif %}{% if not forloop.last %}、{% endif %}{% endfor %}</td>
-    <td class="c">{{ r.stop_list|length }}</td><td class="c">{% if r.checked_at %}済 {{ r.checked_by|default:'' }}{% endif %}</td></tr>
-  {% endfor %}{% empty %}<tr><td colspan="11">この月の便は、ありません。</td></tr>{% endfor %}
+  <colgroup><col style="width:6.5%"><col style="width:8%"><col style="width:9%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:9%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:6.5%"><col style="width:7%"><col style="width:6.5%"></colgroup>
+  <thead>
+  <tr><th rowspan="2">日付</th><th rowspan="2">名前</th><th colspan="5">お迎え</th><th colspan="5">お送り</th><th rowspan="2">備考欄</th><th rowspan="2">確認欄</th></tr>
+  <tr><th class="l">場所</th><th class="l">出発時間</th><th class="l">到着時間</th><th class="l">運転手</th><th class="l">添乗者</th><th class="l">場所</th><th class="l">出発時間</th><th class="l">到着時間</th><th class="l">運転手</th><th class="l">添乗者</th></tr>
+  </thead>
+  {% for r in rows %}
+  <tr><td class="c">{{ r.date|date:'n/j' }}（{{ r.weekday }}）</td><td>{{ r.child.full_name }}</td>
+    <td>{{ r.pickup.place }}</td><td class="c">{{ r.pickup.depart|time:'H:i' }}</td><td class="c">{{ r.pickup.arrive|time:'H:i' }}</td><td>{{ r.pickup.driver }}</td><td>{{ r.pickup.attendant }}</td>
+    <td>{{ r.dropoff.place }}</td><td class="c">{{ r.dropoff.depart|time:'H:i' }}</td><td class="c">{{ r.dropoff.arrive|time:'H:i' }}</td><td>{{ r.dropoff.driver }}</td><td>{{ r.dropoff.attendant }}</td>
+    <td>{{ r.note }}</td><td class="c">{% if r.checked %}済{% endif %}</td></tr>
+  {% endfor %}
+  {% for _ in blank %}<tr>{% for i in '12345678901234' %}<td></td>{% endfor %}</tr>{% endfor %}
 </table>
 </body></html>

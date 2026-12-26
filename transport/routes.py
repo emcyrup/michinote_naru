@@ -443,3 +443,34 @@ def record_month(facility, year, month):
         rs.sort(key=lambda r: (rank.get(r.direction, 9), r.order, r.pk))
     return {'days': [{'date': d, 'weekday': WEEK_JP[d.weekday()], 'routes': rs} for d, rs in sorted(days.items())],
             'trips': trips, 'riders': riders, 'unchecked': unchecked, 'first': first, 'last': last}
+
+
+def record_rows(facility, year, month):
+    """
+    送迎記録実績表（成の行政用の様式）：その月を、日・子どもごとの 1 行に並べる。
+      お迎え：場所／出発＝その子が乗った時刻／到着＝事業所に戻った時刻／運転手／添乗者
+      お送り：場所／出発＝事業所を出た時刻／到着＝その子を送り届けた時刻／運転手／添乗者
+      確認欄：その子の乗った便すべてで、車内と忘れ物の確認が済んでいれば「済」
+    欠席の子は載せない
+    """
+    data = record_month(facility, year, month)
+    rows = []
+    for d in data['days']:
+        per = {}
+        for r in d['routes']:
+            for s in r.stop_list:
+                row = per.setdefault(s.beneficiary_id, {'date': d['date'], 'weekday': d['weekday'], 'child': s.beneficiary,
+                                                        'pickup': None, 'dropoff': None, 'notes': [], 'checks': []})
+                if row[r.direction] is None:
+                    pick = r.direction == DIRECTION_PICKUP
+                    row[r.direction] = {'place': s.place, 'depart': s.actual_time if pick else r.actual_depart,
+                                        'arrive': r.actual_return if pick else s.actual_time,
+                                        'driver': r.driver.name if r.driver else '', 'attendant': r.attendant}
+                    row['checks'].append(bool(r.checked_at))
+                    if r.note and r.note not in row['notes']:
+                        row['notes'].append(r.note)
+        for row in per.values():
+            row['checked'] = bool(row['checks']) and all(row['checks'])
+            row['note'] = '・'.join(row['notes'])
+        rows.extend(sorted(per.values(), key=lambda x: (x['child'].last_name_kana, x['child'].first_name_kana, x['child'].pk)))
+    return {**data, 'rows': rows}

@@ -2,6 +2,7 @@ import datetime
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import StaffAccount
 from beneficiaries.models import Beneficiary
@@ -294,7 +295,7 @@ class RouteTrialTests(TestCase):
         self.assertEqual(html.count('保護者より：13:30下校'), 2)              # 便に乗っている子の行と、乗っていない子の行
         self.assertNotIn('ふつうの連絡', html)
         self.assertContains(self.client.get(reverse('transport:route_record', args=[r.pk])), '保護者より：13:30下校')
-        self.assertContains(self.client.get(reverse('transport:routes_print') + f'?date={self.day.isoformat()}'), '保護者より：13:30下校')
+        self.assertContains(self.client.get(reverse('transport:routes_print') + f'?date={self.day.isoformat()}'), '13:30下校')
 
     def test_record_and_print(self):
         r = self.route(riders=[(self.a, T(14, 30)), (self.b, T(15, 0))], depart_time=T(14, 0), attendant='見本 花子')
@@ -324,7 +325,8 @@ class RouteTrialTests(TestCase):
         self.assertIsNone(r.checked_at)
         # 印刷：迎えと送りを分ける
         html = self.client.get(reverse('transport:routes_print') + f'?date={self.day.isoformat()}').content.decode()
-        for part in ('送迎表', '<h2>迎え</h2>', '<h2>送り</h2>', '架空 あい', '添乗：見本 花子', '14:32', '事業所を出た時刻：14:05'):
+        # 印刷（成のスタッフ用の様式）：左に迎え（行き）、右に送り
+        for part in ('送迎表', '迎え（行き）', 'お客様名', '特記事項', '架空 あい', '見本 花子', '14:30', '送り<span>運転…'):
             self.assertIn(part, html)
         # よその事業所の便は開けない
         other = Facility.objects.create(name='よそ', home_icons=True)
@@ -392,5 +394,18 @@ class RouteRecordTableTests(TestCase):
         self.assertNotIn('見本 かな', html)                    # 欠席の子は載せない
         self.assertNotIn('先月の便', html)
         html = self.client.get(url + '&print=1').content.decode()
-        for part in ('送迎実績管理表', '12/1（火）', '架空 あい（見本小） 15:02', '14:05', '15:40'):
+        # 印刷は成の行政用の様式（送迎記録実績表）：日・子どもごとの 1 行に、お迎えとお送り
+        for part in ('送迎記録実績表　2026年12月', 'お迎え', 'お送り', '出発時間', '到着時間', '確認欄', '12/1（火）', '架空 あい'):
             self.assertIn(part, html)
+        row = routes.record_rows(self.f, 2026, 12)['rows']
+        self.assertEqual(len(row), 1)                                   # 欠席の子は載せない
+        self.assertEqual((row[0]['pickup']['place'], row[0]['pickup']['depart'], row[0]['pickup']['arrive'], row[0]['pickup']['attendant']),
+                         ('見本小', T(15, 2), T(15, 40), '見本 花子'))    # お迎え：乗った時刻 → 事業所に戻った時刻
+        self.assertEqual((row[0]['dropoff']['depart'], row[0]['dropoff']['arrive'], row[0]['checked']), (None, None, False))
+        d.actual_depart, d.checked_at = T(17, 0), timezone.now()
+        d.save()
+        r.checked_at = timezone.now()
+        r.save()
+        DayRouteStop.objects.filter(route=d).update(actual_time=T(17, 20), place='自宅')
+        row = routes.record_rows(self.f, 2026, 12)['rows'][0]
+        self.assertEqual((row['dropoff']['place'], row['dropoff']['depart'], row['dropoff']['arrive'], row['checked']), ('自宅', T(17, 0), T(17, 20), True))
