@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from . import parts
 from datetime import date, datetime, timedelta
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import View
@@ -667,7 +668,13 @@ class DailyRecordCreateView(LoginRequiredMixin, View):
 
         # 同じ日の日誌がすでにある（他の職員が先に作った）ときは黙って上書きしない
         existing = DailyRecord.objects.filter(beneficiary=beneficiary, date=date).first()
-        if existing is not None and 'version' in p and p.get('force_save') != '1':
+        # 自由時間・活動時間に分けて書く：同じ日の 2 つ目は、はじめの日誌に見出しを付けて足す（records/parts.py）
+        part = parts.clean(p.get('part', ''))
+        if part and existing is not None:
+            defaults = parts.merge(existing, part, defaults)
+        elif part:
+            defaults.update({k: parts.put('', part, defaults.get(k, '')) for k in parts.TEXT_FIELDS})
+        if existing is not None and not part and 'version' in p and p.get('force_save') != '1':
             messages.error(request, f'{date} の日誌はすでにあります（{saved_at_label(existing)} 保存）。他の職員が先に作成した可能性があります。'
                                     '一覧から開いて編集してください。')
             return redirect(f'/records/{beneficiary_pk}/?selected={existing.pk}')
@@ -686,17 +693,23 @@ class DailyRecordCreateView(LoginRequiredMixin, View):
         valid_activity_ids = ActivityTag.objects.filter(
             facility=facility, pk__in=p.getlist('activity_tags')
         ).values_list('pk', flat=True)
-        record.activity_tags.set(valid_activity_ids)
+        merging = bool(part and existing is not None)      # 足すときは、はじめのタグ・加算を消さない
         valid_support_ids = SupportContentTag.objects.filter(
             facility=facility, pk__in=p.getlist('support_tags')
         ).values_list('pk', flat=True)
-        record.support_tags.set(valid_support_ids)
+        if merging:
+            record.activity_tags.add(*valid_activity_ids)
+            record.support_tags.add(*valid_support_ids)
+        else:
+            record.activity_tags.set(valid_activity_ids)
+            record.support_tags.set(valid_support_ids)
 
         # 写真を保存する
         _save_photos(request, record)
-        _sync_addons(request, record)
+        if not merging:
+            _sync_addons(request, record)
 
-        messages.success(request, f'{date} の日誌を保存しました。')
+        messages.success(request, f'{date} の日誌に、{part}の記録を足しました。' if merging else f'{date} の日誌を保存しました。')
         _suggest_addons_after_save(record)
         _enforce_required(request, record)       # 必須項目が足りなければ下書きに戻す（LINE も送らない）
         _level_up(request, record)

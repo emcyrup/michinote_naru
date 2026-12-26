@@ -934,6 +934,16 @@
           </div>
           {% endif %}
 
+          {% if features.home_icons %}
+          {# 自由時間と活動時間に分けて書く（成）。同じ日の 2 つ目は、はじめの日誌に見出しを付けて足す（records/parts.py） #}
+          <div class="mb-3 p-2 rounded" style="background:#f3f7f4;" role="radiogroup" aria-label="どの時間の記録か">
+            <div class="small fw-semibold mb-1">どの時間の記録ですか</div>
+            <label class="me-3"><input type="radio" name="part" value="" checked> 分けない</label>
+            <label class="me-3"><input type="radio" name="part" value="自由時間"> 自由時間</label>
+            <label class="me-3"><input type="radio" name="part" value="活動時間"> 活動時間</label>
+            <div class="small text-muted mt-1">自由時間・活動時間を選ぶと、文に【自由時間】【活動時間】の見出しが付きます。同じ日の日誌がもうあるときは、その日誌に足します（両方が 1 つの日誌に残ります）。</div>
+          </div>
+          {% endif %}
           <!-- ① 基本情報 -->
           <div class="row g-2 mb-3">
             <div class="col-5">
